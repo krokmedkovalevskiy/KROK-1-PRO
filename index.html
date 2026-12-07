@@ -334,13 +334,13 @@
     <section id="authSection" class="card">
       <div class="card-title">Вхід до платформи</div>
       <p class="muted">
-        Введіть електронну пошту та пароль, щоб увійти одразу без очікування листів.
+        Введіть електронну пошту та пароль для входу до кабінету.
       </p>
       <label for="loginEmail">Електронна пошта</label>
-      <input id="loginEmail" type="email" placeholder="vitalijkovalevskij33@gmail.com" />
+      <input id="loginEmail" type="email" autocomplete="off" placeholder="student@example.com" />
 
       <label for="loginPassword">Пароль</label>
-      <input id="loginPassword" type="password" placeholder="Введіть пароль" />
+      <input id="loginPassword" type="password" autocomplete="new-password" placeholder="Введіть пароль" />
 
       <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
         <button class="btn" onclick="signInWithPassword()">Увійти</button>
@@ -413,7 +413,7 @@ E: Центросома
         <div class="row-2">
           <div>
             <label for="accessEmail">Пошта учня</label>
-            <input id="accessEmail" type="email" placeholder="student@gmail.com" />
+            <input id="accessEmail" type="email" autocomplete="off" placeholder="student@example.com" />
           </div>
           <div>
             <label for="accessTestSelect">Тест (або УСІ тести)</label>
