@@ -397,6 +397,24 @@
 
     <div id="dbAlertBox" class="db-alert hidden"></div>
 
+    <section id="recoverySection" class="card hidden">
+      <div class="card-title">Встановлення нового пароля</div>
+      <p class="muted">
+        Введіть новий пароль для свого акаунта (мінімум 6 символів).
+      </p>
+      <label for="newRecoveryPassword">Новий пароль</label>
+      <input id="newRecoveryPassword" type="password" autocomplete="new-password" placeholder="Введіть новий пароль" />
+
+      <label for="confirmRecoveryPassword">Підтвердіть новий пароль</label>
+      <input id="confirmRecoveryPassword" type="password" autocomplete="new-password" placeholder="Повторіть новий пароль" />
+
+      <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+        <button class="btn btn-success" onclick="updateRecoveredPassword()">Зберегти новий пароль</button>
+        <button class="btn btn-secondary" onclick="cancelRecoveryMode()">Скасувати</button>
+      </div>
+      <div id="recoveryStatus" class="msg-status"></div>
+    </section>
+
     <section id="authSection" class="card">
       <div class="card-title">Вхід до платформи</div>
       <p class="muted">
@@ -411,6 +429,7 @@
       <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
         <button class="btn" onclick="signInWithPassword()">Увійти</button>
         <button class="btn btn-secondary" onclick="signUpWithPassword()">Зареєструвати акаунт</button>
+        <button class="btn btn-secondary" onclick="sendPasswordResetEmail()">Забули пароль?</button>
       </div>
       <div id="authStatus" class="msg-status"></div>
     </section>
@@ -547,6 +566,7 @@ E: Центросома
 
     let currentUser = null;
     let isAdmin = false;
+    let isPasswordRecoveryMode = false;
     let allTests = [];
     let allowedTests = [];
     let currentTest = null;
@@ -715,7 +735,7 @@ E: Центросома
 
     async function verifyDeviceSession(email) {
       const cleanEmail = normEmail(email);
-      if (!cleanEmail || isForcingLogout) return true;
+      if (!cleanEmail || isForcingLogout || isPasswordRecoveryMode) return true;
       if (document.visibilityState === "hidden") return true;
 
       let localToken = null;
@@ -772,14 +792,14 @@ E: Центросома
         clearInterval(sessionWatchInterval);
       }
       sessionWatchInterval = setInterval(() => {
-        if (document.visibilityState === "visible") {
+        if (document.visibilityState === "visible" && !isPasswordRecoveryMode) {
           verifyDeviceSession(cleanEmail);
         }
       }, 10000);
     }
 
     function handleVisibilityChange() {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || isPasswordRecoveryMode) return;
       const cleanEmail = normEmail(currentUser?.email || boundEmail);
       if (!cleanEmail || isForcingLogout) return;
 
@@ -787,19 +807,123 @@ E: Центросома
         clearTimeout(visibilityCheckTimer);
       }
       visibilityCheckTimer = setTimeout(() => {
-        if (document.visibilityState === "visible" && !isForcingLogout) {
+        if (document.visibilityState === "visible" && !isForcingLogout && !isPasswordRecoveryMode) {
           verifyDeviceSession(cleanEmail);
         }
       }, 800);
     }
 
+    function showRecoveryScreen() {
+      isPasswordRecoveryMode = true;
+      if (sessionWatchInterval) {
+        clearInterval(sessionWatchInterval);
+        sessionWatchInterval = null;
+      }
+      document.getElementById("recoverySection").classList.remove("hidden");
+      document.getElementById("authSection").classList.add("hidden");
+      document.getElementById("testsSection").classList.add("hidden");
+      document.getElementById("adminSection").classList.add("hidden");
+      document.getElementById("quizSection").classList.add("hidden");
+      document.getElementById("summarySection").classList.add("hidden");
+      document.getElementById("userBar").classList.add("hidden");
+    }
+
+    async function sendPasswordResetEmail() {
+      const email = document.getElementById("loginEmail").value.trim();
+      const statusEl = document.getElementById("authStatus");
+      if (!email) {
+        statusEl.textContent = "Спочатку введіть пошту у поле «Електронна пошта», а потім натисніть «Забули пароль?»";
+        return;
+      }
+      statusEl.textContent = "Надсилаємо посилання для відновлення пароля...";
+      const redirectUrl = window.location.origin + window.location.pathname;
+      const { error } = await sb.auth.resetPasswordForEmail(email, {
+        redirectTo: redirectUrl
+      });
+      if (error) {
+        statusEl.textContent = "Помилка відправки листа: " + error.message;
+      } else {
+        statusEl.textContent = `Лист із посиланням для скидання пароля надіслано на ${email}. Перевірте пошту (також папку «Спам»).`;
+      }
+    }
+
+    async function updateRecoveredPassword() {
+      const p1 = document.getElementById("newRecoveryPassword").value;
+      const p2 = document.getElementById("confirmRecoveryPassword").value;
+      const statusEl = document.getElementById("recoveryStatus");
+
+      if (!p1 || p1.length < 6) {
+        statusEl.textContent = "Новий пароль має містити щонайменше 6 символів.";
+        return;
+      }
+      if (p1 !== p2) {
+        statusEl.textContent = "Паролі не збігаються. Перевірте введення.";
+        return;
+      }
+
+      statusEl.textContent = "Зберігаємо новий пароль...";
+      const { data, error } = await sb.auth.updateUser({ password: p1 });
+      if (error) {
+        statusEl.textContent = "Помилка оновлення пароля: " + error.message;
+        return;
+      }
+
+      isPasswordRecoveryMode = false;
+      document.getElementById("newRecoveryPassword").value = "";
+      document.getElementById("confirmRecoveryPassword").value = "";
+      document.getElementById("recoveryStatus").textContent = "";
+      document.getElementById("recoverySection").classList.add("hidden");
+
+      if (window.location.hash) {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+
+      const user = data?.user || currentUser;
+      if (user) {
+        await handleAuthChange(user, { freshLogin: true });
+      } else {
+        document.getElementById("authSection").classList.remove("hidden");
+        document.getElementById("authStatus").textContent = "Пароль оновлено. Тепер можете увійти з новим паролем.";
+      }
+    }
+
+    async function cancelRecoveryMode() {
+      isPasswordRecoveryMode = false;
+      document.getElementById("recoverySection").classList.add("hidden");
+      if (window.location.hash) {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      await sb.auth.signOut();
+      document.getElementById("authSection").classList.remove("hidden");
+    }
+
     async function initApp() {
       document.addEventListener("visibilitychange", handleVisibilityChange);
 
+      const hasRecoveryHash = window.location.hash && window.location.hash.includes("type=recovery");
+      if (hasRecoveryHash) {
+        showRecoveryScreen();
+      }
+
       const { data: { session } } = await sb.auth.getSession();
-      await handleAuthChange(session?.user || null, { freshLogin: false });
+      if (session?.user) {
+        currentUser = session.user;
+      }
+
+      if (!hasRecoveryHash) {
+        await handleAuthChange(session?.user || null, { freshLogin: false });
+      }
 
       sb.auth.onAuthStateChange(async (event, session) => {
+        if (event === "PASSWORD_RECOVERY") {
+          currentUser = session?.user || null;
+          showRecoveryScreen();
+          return;
+        }
+        if (isPasswordRecoveryMode) {
+          currentUser = session?.user || currentUser;
+          return;
+        }
         if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
         const freshLogin = event === "SIGNED_IN";
         await handleAuthChange(session?.user || null, { freshLogin });
@@ -807,6 +931,7 @@ E: Центросома
     }
 
     async function handleAuthChange(user, opts = {}) {
+      if (isPasswordRecoveryMode) return;
       currentUser = user;
       const authSection = document.getElementById("authSection");
       const userBar = document.getElementById("userBar");
