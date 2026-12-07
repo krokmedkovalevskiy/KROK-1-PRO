@@ -332,24 +332,20 @@
     </header>
 
     <section id="authSection" class="card">
-      <div class="card-title">Вхід до платформи за поштою</div>
+      <div class="card-title">Вхід до платформи</div>
       <p class="muted">
-        Доступ відкривається лише за персонально підтвердженою поштою у системі. Введіть пошту, натисніть кнопку надсилання та перейдіть за посиланням у листі (або введіть код, якщо він є в листі).
+        Введіть електронну пошту та пароль, щоб увійти одразу без очікування листів.
       </p>
       <label for="loginEmail">Електронна пошта</label>
-      <input id="loginEmail" type="email" placeholder="student@example.com" />
+      <input id="loginEmail" type="email" placeholder="vitalijkovalevskij33@gmail.com" />
+
+      <label for="loginPassword">Пароль</label>
+      <input id="loginPassword" type="password" placeholder="Введіть пароль" />
+
       <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
-        <button class="btn" onclick="sendMagicLink()">Надіслати посилання для входу</button>
+        <button class="btn" onclick="signInWithPassword()">Увійти</button>
+        <button class="btn btn-secondary" onclick="signUpWithPassword()">Зареєструвати акаунт</button>
       </div>
-
-      <div id="otpBox" class="hidden" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
-        <label for="otpCode">Код підтвердження з листа (якщо прийшов код замість посилання)</label>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <input id="otpCode" type="text" inputmode="numeric" placeholder="123456" style="max-width: 220px;" />
-          <button class="btn btn-success" onclick="verifyOtpCode()">Підтвердити код</button>
-        </div>
-      </div>
-
       <div id="authStatus" class="msg-status"></div>
     </section>
 
@@ -529,42 +525,35 @@ E: Центросома
       await loadTestsAndAccess(email);
     }
 
-    async function sendMagicLink() {
+    async function signInWithPassword() {
       const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
       const statusEl = document.getElementById("authStatus");
-      if (!email) {
-        statusEl.textContent = "Введіть електронну пошту.";
+      if (!email || !password) {
+        statusEl.textContent = "Введіть пошту та пароль.";
         return;
       }
-      statusEl.textContent = "Надсилаємо посилання...";
-      const { error } = await sb.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: window.location.origin + window.location.pathname }
-      });
+      statusEl.textContent = "Входимо...";
+      const { error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
         statusEl.textContent = "Помилка входу: " + error.message;
-      } else {
-        document.getElementById("otpBox").classList.remove("hidden");
-        statusEl.textContent = "Надіслано на " + email + ". Перейдіть за посиланням у листі або введіть код, якщо він є в листі.";
       }
     }
 
-    async function verifyOtpCode() {
+    async function signUpWithPassword() {
       const email = document.getElementById("loginEmail").value.trim();
-      const token = document.getElementById("otpCode").value.trim();
+      const password = document.getElementById("loginPassword").value;
       const statusEl = document.getElementById("authStatus");
-      if (!email || !token) {
-        statusEl.textContent = "Введіть пошту та код із листа.";
+      if (!email || !password) {
+        statusEl.textContent = "Введіть пошту та пароль для реєстрації.";
         return;
       }
-      statusEl.textContent = "Перевіряємо код...";
-      const { error } = await sb.auth.verifyOtp({
-        email,
-        token,
-        type: "email"
-      });
+      statusEl.textContent = "Створюємо акаунт...";
+      const { error } = await sb.auth.signUp({ email, password });
       if (error) {
-        statusEl.textContent = "Помилка перевірки коду: " + error.message;
+        statusEl.textContent = "Помилка реєстрації: " + error.message;
+      } else {
+        statusEl.textContent = "Акаунт створено. Якщо у Supabase вимкнено підтвердження пошти, можна одразу натиснути «Увійти».";
       }
     }
 
