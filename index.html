@@ -556,14 +556,14 @@ E: Центросома
     let answersMap = {};
     let sessionWatchInterval = null;
     let isForcingLogout = false;
-    let activeSessionEmail = null;
+    let boundEmail = null;
 
-    function normalizeEmail(email) {
+    function normEmail(email) {
       return String(email || "").trim().toLowerCase();
     }
 
-    function getSessionTokenKey(email) {
-      return `${SESSION_TOKEN_PREFIX}${normalizeEmail(email)}`;
+    function tokenKey(email) {
+      return `${SESSION_TOKEN_PREFIX}${normEmail(email)}`;
     }
 
     function showDbAlert(message) {
@@ -579,7 +579,7 @@ E: Центросома
     }
 
     function getProgressKey(testId) {
-      const email = normalizeEmail(currentUser?.email) || "guest";
+      const email = normEmail(currentUser?.email) || "guest";
       return `${QUIZ_PROGRESS_PREFIX}${email}_${testId}`;
     }
 
@@ -588,7 +588,7 @@ E: Центросома
     }
 
     async function syncProgressToCloud(testId, payload) {
-      const cleanEmail = normalizeEmail(currentUser?.email);
+      const cleanEmail = normEmail(currentUser?.email);
       if (!cleanEmail || !testId) return;
       const { error } = await sb
         .from("test_progress")
@@ -609,7 +609,7 @@ E: Центросома
     }
 
     async function loadProgressFromCloud(testId) {
-      const cleanEmail = normalizeEmail(currentUser?.email);
+      const cleanEmail = normEmail(currentUser?.email);
       if (!cleanEmail || !testId) return null;
       const { data, error } = await sb
         .from("test_progress")
@@ -625,7 +625,7 @@ E: Центросома
     }
 
     async function clearProgressInCloud(testId) {
-      const cleanEmail = normalizeEmail(currentUser?.email);
+      const cleanEmail = normEmail(currentUser?.email);
       if (!cleanEmail || !testId) return;
       const { error } = await sb
         .from("test_progress")
@@ -673,7 +673,7 @@ E: Центросома
 
     function clearAllSavedQuizProgressForUser(targetEmail) {
       try {
-        const email = normalizeEmail(targetEmail || currentUser?.email);
+        const email = normEmail(targetEmail || currentUser?.email);
         const prefix = email ? `${QUIZ_PROGRESS_PREFIX}${email}_` : QUIZ_PROGRESS_PREFIX;
         const keysToRemove = [];
         for (let i = 0; i < localStorage.length; i++) {
@@ -687,10 +687,10 @@ E: Центросома
     }
 
     async function registerDeviceSession(email) {
-      const cleanEmail = normalizeEmail(email);
+      const cleanEmail = normEmail(email);
       if (!cleanEmail) return;
       const token = crypto.randomUUID();
-      localStorage.setItem(getSessionTokenKey(cleanEmail), token);
+      localStorage.setItem(tokenKey(cleanEmail), token);
 
       const { error } = await sb
         .from("active_sessions")
@@ -711,12 +711,11 @@ E: Центросома
     }
 
     async function verifyDeviceSession(email) {
-      const cleanEmail = normalizeEmail(email);
+      const cleanEmail = normEmail(email);
       if (!cleanEmail || isForcingLogout) return true;
-      if (activeSessionEmail && activeSessionEmail !== cleanEmail) return true;
+      if (boundEmail && boundEmail !== cleanEmail) return true;
 
-      const localToken = localStorage.getItem(getSessionTokenKey(cleanEmail));
-
+      const localToken = localStorage.getItem(tokenKey(cleanEmail));
       if (!localToken) {
         await registerDeviceSession(cleanEmail);
         return true;
@@ -744,7 +743,7 @@ E: Центросома
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
         }
-        localStorage.removeItem(getSessionTokenKey(cleanEmail));
+        localStorage.removeItem(tokenKey(cleanEmail));
         clearAllSavedQuizProgressForUser(cleanEmail);
         await sb.auth.signOut();
         alert(`У цей акаунт (${cleanEmail}) увійшли з іншого пристрою. Поточну сесію завершено.`);
@@ -756,7 +755,7 @@ E: Центросома
     }
 
     function startSessionWatcher(email) {
-      const cleanEmail = normalizeEmail(email);
+      const cleanEmail = normEmail(email);
       if (sessionWatchInterval) {
         clearInterval(sessionWatchInterval);
       }
@@ -767,12 +766,12 @@ E: Центросома
 
     async function initApp() {
       const { data: { session } } = await sb.auth.getSession();
-      await handleAuthChange(session?.user || null, { isExplicitSignIn: false });
+      await handleAuthChange(session?.user || null, { freshLogin: false });
 
       sb.auth.onAuthStateChange(async (event, session) => {
         if (event === "INITIAL_SESSION") return;
-        const isExplicitSignIn = event === "SIGNED_IN";
-        await handleAuthChange(session?.user || null, { isExplicitSignIn });
+        const freshLogin = event === "SIGNED_IN";
+        await handleAuthChange(session?.user || null, { freshLogin });
       });
     }
 
@@ -784,7 +783,7 @@ E: Центросома
       const adminBtn = document.getElementById("btnAdminToggle");
 
       if (!user) {
-        activeSessionEmail = null;
+        boundEmail = null;
         if (sessionWatchInterval) {
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
@@ -798,8 +797,8 @@ E: Центросома
         return;
       }
 
-      const email = normalizeEmail(user.email);
-      isAdmin = email === normalizeEmail(ADMIN_EMAIL);
+      const email = normEmail(user.email);
+      isAdmin = email === normEmail(ADMIN_EMAIL);
 
       authSection.classList.add("hidden");
       userBar.classList.remove("hidden");
@@ -813,14 +812,14 @@ E: Центросома
         document.getElementById("adminSection").classList.add("hidden");
       }
 
-      const isNewUserInTab = activeSessionEmail !== email;
-      activeSessionEmail = email;
+      const switchedAccount = boundEmail !== email;
+      boundEmail = email;
 
-      if (opts.isExplicitSignIn || isNewUserInTab) {
+      if (opts.freshLogin || switchedAccount) {
         await registerDeviceSession(email);
       } else {
-        const sessionOk = await verifyDeviceSession(email);
-        if (!sessionOk) return;
+        const ok = await verifyDeviceSession(email);
+        if (!ok) return;
       }
 
       startSessionWatcher(email);
@@ -841,8 +840,8 @@ E: Центросома
         statusEl.textContent = "Помилка входу: " + error.message;
         return;
       }
-      const signedInEmail = normalizeEmail(data?.user?.email || email);
-      activeSessionEmail = signedInEmail;
+      const signedInEmail = normEmail(data?.user?.email || email);
+      boundEmail = signedInEmail;
       await registerDeviceSession(signedInEmail);
     }
 
@@ -864,7 +863,7 @@ E: Центросома
     }
 
     async function logout() {
-      const cleanEmail = normalizeEmail(currentUser?.email);
+      const cleanEmail = normEmail(currentUser?.email);
       if (currentTest && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
@@ -873,9 +872,9 @@ E: Центросома
         sessionWatchInterval = null;
       }
       if (cleanEmail) {
-        localStorage.removeItem(getSessionTokenKey(cleanEmail));
+        localStorage.removeItem(tokenKey(cleanEmail));
       }
-      activeSessionEmail = null;
+      boundEmail = null;
       await sb.auth.signOut();
     }
 
@@ -970,8 +969,8 @@ E: Центросома
     }
 
     async function startTest(testId) {
-      const sessionOk = await verifyDeviceSession(currentUser?.email);
-      if (!sessionOk) return;
+      const ok = await verifyDeviceSession(currentUser?.email);
+      if (!ok) return;
 
       currentTest = allowedTests.find(t => String(t.id) === String(testId));
       if (!currentTest) return;
@@ -1159,15 +1158,15 @@ E: Центросома
     }
 
     async function finishQuiz() {
-      const sessionOk = await verifyDeviceSession(currentUser?.email);
-      if (!sessionOk) return;
+      const ok = await verifyDeviceSession(currentUser?.email);
+      if (!ok) return;
 
       recalculateScoreFromAnswers();
       const total = currentQuestions.length;
       const pct = ((score / total) * 100).toFixed(2);
 
       await sb.from("test_results").insert({
-        student_email: normalizeEmail(currentUser.email),
+        student_email: normEmail(currentUser.email),
         test_id: currentTest.id,
         score,
         total_questions: total,
@@ -1192,7 +1191,7 @@ E: Центросома
       document.getElementById("summarySection").classList.add("hidden");
       document.getElementById("testsSection").classList.remove("hidden");
       if (currentUser?.email) {
-        await loadTestsAndAccess(normalizeEmail(currentUser.email));
+        await loadTestsAndAccess(normEmail(currentUser.email));
       }
     }
 
@@ -1254,7 +1253,7 @@ E: Центросома
       status.textContent = `Тест №${num} «${title}» створено.`;
       document.getElementById("newTestTitle").value = "";
       document.getElementById("newTestDesc").value = "";
-      await loadTestsAndAccess(normalizeEmail(currentUser.email));
+      await loadTestsAndAccess(normEmail(currentUser.email));
     }
 
     async function importBulkQuestions() {
@@ -1314,7 +1313,7 @@ E: Центросома
     }
 
     async function grantStudentAccess() {
-      const email = normalizeEmail(document.getElementById("accessEmail").value);
+      const email = normEmail(document.getElementById("accessEmail").value);
       const testId = document.getElementById("accessTestSelect").value || null;
       const status = document.getElementById("accessStatus");
 
