@@ -33,6 +33,9 @@
       --danger-bg: rgba(220, 38, 38, 0.15);
       --q-wrong-text: #fca5a5;
       --alert-text: #fecaca;
+      --warn-bg: rgba(245, 158, 11, 0.15);
+      --warn-border: #d97706;
+      --warn-text: #fde68a;
     }
 
     body.light-theme {
@@ -62,6 +65,9 @@
       --danger-bg: rgba(220, 38, 38, 0.12);
       --q-wrong-text: #7f1d1d;
       --alert-text: #7f1d1d;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-border: #b45309;
+      --warn-text: #78350f;
     }
 
     * {
@@ -141,10 +147,18 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
     }
 
+    .card-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
     .card-title {
       font-size: 19px;
       font-weight: 700;
-      margin-bottom: 12px;
       color: var(--text-heading);
     }
 
@@ -230,6 +244,12 @@
       background: #15803d;
     }
 
+    .btn-bookmark-active {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+    }
+
     .btn-sm {
       padding: 7px 12px;
       font-size: 13px;
@@ -259,6 +279,14 @@
       background: var(--bg-card-hover);
     }
 
+    .test-item-saved {
+      border-color: var(--warn-border);
+    }
+
+    .test-item-wrong {
+      border-color: var(--danger);
+    }
+
     .test-num {
       font-size: 12px;
       text-transform: uppercase;
@@ -267,7 +295,14 @@
       font-weight: 700;
     }
 
-    /* Захист від виділення й копіювання під час проходження тесту */
+    .test-num-warn {
+      color: var(--warn-text);
+    }
+
+    .test-num-wrong {
+      color: var(--q-wrong-text);
+    }
+
     .protected-quiz,
     .protected-quiz * {
       -webkit-user-select: none;
@@ -473,7 +508,10 @@
     </section>
 
     <section id="authSection" class="card">
-      <div class="card-title">Вхід до платформи</div>
+      <div class="card-header-row">
+        <div class="card-title">Вхід до платформи</div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="toggleTheme()">Світла / Темна тема</button>
+      </div>
       <p class="muted">
         Введіть електронну пошту та пароль для входу до кабінету.
       </p>
@@ -484,7 +522,7 @@
       <input id="loginPassword" type="password" autocomplete="new-password" placeholder="Введіть пароль" />
 
       <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
-        <button class="btn" onclick="signInWithPassword()">Увійти</button>
+        <button id="btnLoginSubmit" class="btn" onclick="signInWithPassword()">Увійти</button>
         <button class="btn btn-secondary" onclick="signUpWithPassword()">Зареєструвати акаунт</button>
         <button class="btn btn-secondary" onclick="sendPasswordResetEmail()">Забули пароль?</button>
       </div>
@@ -576,6 +614,12 @@ E: Центросома
     </section>
 
     <section id="testsSection" class="card hidden">
+      <div class="card-title">Спеціальні добірки</div>
+      <p class="muted">Збережені запитання та робота над помилками незалежно від теми.</p>
+      <div id="collectionsGrid" class="tests-grid"></div>
+
+      <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
+
       <div class="card-title">Доступні тести</div>
       <p id="testsHint" class="muted">Завантаження списку тестів...</p>
       <div id="testsGrid" class="tests-grid"></div>
@@ -588,6 +632,7 @@ E: Центросома
           <div id="quizProgress" class="muted"></div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="bookmarkQuestionBtn" type="button" class="btn btn-secondary btn-sm" onclick="toggleBookmarkCurrentQuestion()">Зберегти</button>
           <button id="quizThemeBtn" type="button" class="btn btn-secondary btn-sm" onclick="toggleTheme()">Світла тема</button>
           <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">Зберегти і вийти до списку</button>
         </div>
@@ -621,6 +666,8 @@ E: Центросома
     const ADMIN_EMAIL = "vitalijkovalevskij33@gmail.com";
     const SESSION_TOKEN_PREFIX = "krok_active_session_token_";
     const QUIZ_PROGRESS_PREFIX = "krok_quiz_progress_";
+    const USER_COLLECTIONS_PREFIX = "krok_user_collections_";
+    const COLLECTIONS_META_TEST_ID = "user_collections";
     const THEME_STORAGE_KEY = "krok_theme_mode";
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -631,10 +678,13 @@ E: Центросома
     let allTests = [];
     let allowedTests = [];
     let currentTest = null;
+    let quizMode = "normal"; // "normal" | "saved" | "wrong"
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
     let answersMap = {};
+    let savedQuestionIds = [];
+    let wrongQuestionIds = [];
     let sessionWatchInterval = null;
     let visibilityCheckTimer = null;
     let isForcingLogout = false;
@@ -714,6 +764,10 @@ E: Центросома
       return `${SESSION_TOKEN_PREFIX}${normEmail(email)}`;
     }
 
+    function collectionsKey(email) {
+      return `${USER_COLLECTIONS_PREFIX}${normEmail(email) || "guest"}`;
+    }
+
     function showDbAlert(message) {
       const box = document.getElementById("dbAlertBox");
       if (!box) return;
@@ -735,9 +789,215 @@ E: Центросома
       score = Object.values(answersMap).filter(item => item && item.isCorrect).length;
     }
 
+    function saveCollectionsLocal() {
+      const email = normEmail(currentUser?.email);
+      if (!email) return;
+      try {
+        localStorage.setItem(collectionsKey(email), JSON.stringify({
+          savedQuestionIds,
+          wrongQuestionIds,
+          updatedAt: Date.now()
+        }));
+      } catch (_e) {}
+    }
+
+    function loadCollectionsLocal() {
+      const email = normEmail(currentUser?.email);
+      if (!email) return null;
+      try {
+        const raw = localStorage.getItem(collectionsKey(email));
+        return raw ? JSON.parse(raw) : null;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    async function syncCollectionsToCloud() {
+      const cleanEmail = normEmail(currentUser?.email);
+      if (!cleanEmail) return;
+      const payload = {
+        savedQuestionIds,
+        wrongQuestionIds,
+        updatedAt: Date.now()
+      };
+      const { error } = await sb
+        .from("test_progress")
+        .upsert(
+          {
+            email: cleanEmail,
+            test_id: COLLECTIONS_META_TEST_ID,
+            progress_data: payload,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "email,test_id" }
+        );
+      if (error) {
+        showDbAlert("Помилка синхронізації збережених/помилкових питань: " + error.message);
+      }
+    }
+
+    async function loadUserCollections() {
+      const localCol = loadCollectionsLocal();
+      let cloudCol = null;
+      const cleanEmail = normEmail(currentUser?.email);
+      if (cleanEmail) {
+        const { data } = await sb
+          .from("test_progress")
+          .select("progress_data")
+          .eq("email", cleanEmail)
+          .eq("test_id", COLLECTIONS_META_TEST_ID)
+          .maybeSingle();
+        cloudCol = data?.progress_data || null;
+      }
+
+      let chosen = cloudCol || localCol;
+      if (cloudCol && localCol && (localCol.updatedAt || 0) > (cloudCol.updatedAt || 0)) {
+        chosen = localCol;
+      }
+
+      savedQuestionIds = Array.isArray(chosen?.savedQuestionIds)
+        ? [...new Set(chosen.savedQuestionIds.map(String))]
+        : [];
+      wrongQuestionIds = Array.isArray(chosen?.wrongQuestionIds)
+        ? [...new Set(chosen.wrongQuestionIds.map(String))]
+        : [];
+      saveCollectionsLocal();
+    }
+
+    function persistCollections() {
+      savedQuestionIds = [...new Set(savedQuestionIds.map(String))];
+      wrongQuestionIds = [...new Set(wrongQuestionIds.map(String))];
+      saveCollectionsLocal();
+      syncCollectionsToCloud();
+      renderCollectionsCards();
+      updateBookmarkButtonState();
+    }
+
+    function addWrongQuestion(qId) {
+      const idStr = String(qId || "");
+      if (!idStr) return;
+      if (!wrongQuestionIds.includes(idStr)) {
+        wrongQuestionIds.push(idStr);
+        persistCollections();
+      }
+    }
+
+    function removeWrongQuestion(qId) {
+      const idStr = String(qId || "");
+      if (!idStr) return;
+      const next = wrongQuestionIds.filter(x => String(x) !== idStr);
+      if (next.length !== wrongQuestionIds.length) {
+        wrongQuestionIds = next;
+        persistCollections();
+      }
+    }
+
+    function toggleBookmarkCurrentQuestion() {
+      const q = currentQuestions[qIndex];
+      if (!q || !q.id) return;
+      const idStr = String(q.id);
+      if (savedQuestionIds.includes(idStr)) {
+        savedQuestionIds = savedQuestionIds.filter(x => String(x) !== idStr);
+      } else {
+        savedQuestionIds.push(idStr);
+      }
+      persistCollections();
+    }
+
+    function updateBookmarkButtonState() {
+      const btn = document.getElementById("bookmarkQuestionBtn");
+      const q = currentQuestions[qIndex];
+      if (!btn || !q) return;
+      const isSaved = savedQuestionIds.includes(String(q.id));
+      btn.textContent = isSaved ? "Збережено ★" : "Зберегти";
+      btn.classList.toggle("btn-bookmark-active", isSaved);
+    }
+
+    function renderCollectionsCards() {
+      const grid = document.getElementById("collectionsGrid");
+      if (!grid) return;
+
+      const wrongCount = wrongQuestionIds.length;
+      const savedCount = savedQuestionIds.length;
+
+      grid.innerHTML = `
+        <div class="test-item ${wrongCount ? "test-item-wrong" : ""}">
+          <div>
+            <div class="test-num test-num-wrong">Робота над помилками</div>
+            <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Помилкові запитання</div>
+            <div class="muted" style="margin-top: 4px;">
+              ${wrongCount ? `Помилкових запитань: ${wrongCount}. Правильна відповідь прибирає питання зі списку.` : "Помилок поки немає — так тримати!"}
+            </div>
+          </div>
+          <button class="btn btn-sm" ${wrongCount ? "" : "disabled"} onclick="startSpecialCollection('wrong')">
+            ${wrongCount ? "Пройти помилкові" : "Список порожній"}
+          </button>
+        </div>
+
+        <div class="test-item ${savedCount ? "test-item-saved" : ""}">
+          <div>
+            <div class="test-num test-num-warn">Закладки</div>
+            <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Збережені запитання</div>
+            <div class="muted" style="margin-top: 4px;">
+              ${savedCount ? `Збережено запитань: ${savedCount} з різних тестів.` : "Натисніть «Зберегти» під час тесту, щоб додати запитання."}
+            </div>
+          </div>
+          <button class="btn btn-sm" ${savedCount ? "" : "disabled"} onclick="startSpecialCollection('saved')">
+            ${savedCount ? "Відкрити збережені" : "Список порожній"}
+          </button>
+        </div>
+      `;
+    }
+
+    async function fetchQuestionsByIds(ids) {
+      const cleanIds = [...new Set((ids || []).map(String).filter(Boolean))];
+      if (!cleanIds.length) return [];
+      const { data, error } = await sb
+        .from("questions")
+        .select("*")
+        .in("id", cleanIds);
+
+      if (error) {
+        showDbAlert("Помилка завантаження запитань добірки: " + error.message);
+        return [];
+      }
+      const byId = new Map((data || []).map(q => [String(q.id), q]));
+      return cleanIds.map(id => byId.get(id)).filter(Boolean);
+    }
+
+    async function startSpecialCollection(mode) {
+      const ok = await verifyDeviceSession(currentUser?.email);
+      if (!ok) return;
+
+      const targetIds = mode === "wrong" ? wrongQuestionIds : savedQuestionIds;
+      const questions = await fetchQuestionsByIds(targetIds);
+      if (!questions.length) {
+        alert(mode === "wrong" ? "Список помилкових запитань порожній." : "Список збережених запитань порожній.");
+        return;
+      }
+
+      quizMode = mode;
+      currentTest = {
+        id: mode === "wrong" ? "collection_wrong" : "collection_saved",
+        test_number: mode === "wrong" ? "Помилки" : "Збережені",
+        title: mode === "wrong" ? "Помилкові запитання" : "Збережені запитання"
+      };
+      currentQuestions = questions;
+      qIndex = 0;
+      score = 0;
+      answersMap = {};
+
+      document.getElementById("testsSection").classList.add("hidden");
+      document.getElementById("adminSection").classList.add("hidden");
+      document.getElementById("summarySection").classList.add("hidden");
+      document.getElementById("quizSection").classList.remove("hidden");
+
+      renderQuestion();
+    }
+
     async function syncProgressToCloud(testId, payload) {
       const cleanEmail = normEmail(currentUser?.email);
-      if (!cleanEmail || !testId) return;
+      if (!cleanEmail || !testId || String(testId).startsWith("collection_")) return;
       const { error } = await sb
         .from("test_progress")
         .upsert(
@@ -758,7 +1018,7 @@ E: Центросома
 
     async function loadProgressFromCloud(testId) {
       const cleanEmail = normEmail(currentUser?.email);
-      if (!cleanEmail || !testId) return null;
+      if (!cleanEmail || !testId || String(testId).startsWith("collection_")) return null;
       const { data, error } = await sb
         .from("test_progress")
         .select("progress_data")
@@ -774,7 +1034,7 @@ E: Центросома
 
     async function clearProgressInCloud(testId) {
       const cleanEmail = normEmail(currentUser?.email);
-      if (!cleanEmail || !testId) return;
+      if (!cleanEmail || !testId || String(testId).startsWith("collection_")) return;
       const { error } = await sb
         .from("test_progress")
         .delete()
@@ -786,7 +1046,7 @@ E: Центросома
     }
 
     function saveQuizProgress() {
-      if (!currentTest || !currentQuestions.length) return;
+      if (!currentTest || !currentQuestions.length || quizMode !== "normal") return;
       recalculateScoreFromAnswers();
       const payload = {
         qIndex,
@@ -812,7 +1072,7 @@ E: Центросома
     }
 
     function clearQuizProgress(testId) {
-      if (!testId) return;
+      if (!testId || String(testId).startsWith("collection_")) return;
       try {
         localStorage.removeItem(getProgressKey(testId));
       } catch (_e) {}
@@ -1114,6 +1374,8 @@ E: Центросома
       }
 
       startSessionWatcher(email);
+      await loadUserCollections();
+      renderCollectionsCards();
       await loadTestsAndAccess(email);
     }
 
@@ -1121,19 +1383,28 @@ E: Центросома
       const email = document.getElementById("loginEmail").value.trim();
       const password = document.getElementById("loginPassword").value;
       const statusEl = document.getElementById("authStatus");
+      const btn = document.getElementById("btnLoginSubmit");
       if (!email || !password) {
         statusEl.textContent = "Введіть пошту та пароль.";
         return;
       }
       statusEl.textContent = "Входимо...";
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) {
-        statusEl.textContent = "Помилка входу: " + error.message;
-        return;
+      if (btn) btn.disabled = true;
+      try {
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          statusEl.textContent = "Помилка входу: " + error.message;
+          return;
+        }
+        const signedInEmail = normEmail(data?.user?.email || email);
+        boundEmail = signedInEmail;
+        await registerDeviceSession(signedInEmail);
+        statusEl.textContent = "";
+      } catch (err) {
+        statusEl.textContent = "Помилка з'єднання: " + (err?.message || "спробуйте ще раз.");
+      } finally {
+        if (btn) btn.disabled = false;
       }
-      const signedInEmail = normEmail(data?.user?.email || email);
-      boundEmail = signedInEmail;
-      await registerDeviceSession(signedInEmail);
     }
 
     async function signUpWithPassword() {
@@ -1155,7 +1426,7 @@ E: Центросома
 
     async function logout() {
       const cleanEmail = normEmail(currentUser?.email);
-      if (currentTest && Object.keys(answersMap).length > 0) {
+      if (currentTest && quizMode === "normal" && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
       if (sessionWatchInterval) {
@@ -1233,7 +1504,7 @@ E: Центросома
         showDbAlert("Помилка завантаження прогресу (test_progress): " + pError.message);
       } else if (Array.isArray(pRows)) {
         pRows.forEach(r => {
-          if (r.test_id && r.progress_data) {
+          if (r.test_id && r.test_id !== COLLECTIONS_META_TEST_ID && r.progress_data) {
             cloudProgressByTest[String(r.test_id)] = r.progress_data;
           }
         });
@@ -1283,6 +1554,7 @@ E: Центросома
         return;
       }
 
+      quizMode = "normal";
       currentQuestions = questions;
       qIndex = 0;
       score = 0;
@@ -1353,11 +1625,16 @@ E: Центросома
 
     function renderQuestion() {
       renderQuestionNav();
+      updateBookmarkButtonState();
 
       const q = currentQuestions[qIndex];
       const existingAnswer = answersMap[qIndex] || null;
 
-      document.getElementById("quizTestLabel").textContent = `Тест №${currentTest.test_number}: ${currentTest.title}`;
+      const labelPrefix = quizMode === "normal"
+        ? `Тест №${currentTest.test_number}: ${currentTest.title}`
+        : currentTest.title;
+
+      document.getElementById("quizTestLabel").textContent = labelPrefix;
       document.getElementById("quizProgress").textContent = `Запитання ${qIndex + 1} з ${currentQuestions.length}`;
       document.getElementById("questionText").textContent = q.question_text;
 
@@ -1394,7 +1671,7 @@ E: Центросома
             btn.classList.add("option-wrong");
           }
         } else {
-          btn.onclick = () => selectOption(opt.letter, q.correct_option, q.explanation, btn);
+          btn.onclick = () => selectOption(opt.letter, q.correct_option, q.explanation, btn, q.id);
         }
 
         container.appendChild(btn);
@@ -1412,12 +1689,20 @@ E: Центросома
       }
     }
 
-    function selectOption(chosen, correct, explanation, clickedBtn) {
+    function selectOption(chosen, correct, explanation, clickedBtn, questionId) {
       if (answersMap[qIndex]) return;
 
       const isCorrect = chosen === correct;
       answersMap[qIndex] = { chosen, isCorrect };
       recalculateScoreFromAnswers();
+
+      if (isCorrect) {
+        if (quizMode === "wrong") {
+          removeWrongQuestion(questionId);
+        }
+      } else {
+        addWrongQuestion(questionId);
+      }
 
       const allBtns = document.querySelectorAll("#optionsContainer .option-btn");
       allBtns.forEach(b => {
@@ -1433,7 +1718,10 @@ E: Центросома
       }
 
       const expBox = document.getElementById("explanationBox");
-      expBox.innerHTML = `<strong>Правильна відповідь: ${correct}.</strong><br/>${escapeHtml(explanation || "Пояснення відсутнє.")}`;
+      const extraNote = (quizMode === "wrong" && isCorrect)
+        ? "<br/><span class='msg-status'>Запитання прибрано зі списку «Помилкові запитання».</span>"
+        : "";
+      expBox.innerHTML = `<strong>Правильна відповідь: ${correct}.</strong><br/>${escapeHtml(explanation || "Пояснення відсутнє.")}${extraNote}`;
       expBox.classList.remove("hidden");
 
       if (qIndex < currentQuestions.length - 1) {
@@ -1462,31 +1750,40 @@ E: Центросома
       const total = currentQuestions.length;
       const pct = ((score / total) * 100).toFixed(2);
 
-      await sb.from("test_results").insert({
-        student_email: normEmail(currentUser.email),
-        test_id: currentTest.id,
-        score,
-        total_questions: total,
-        percentage: parseFloat(pct)
-      });
+      if (quizMode === "normal") {
+        await sb.from("test_results").insert({
+          student_email: normEmail(currentUser.email),
+          test_id: currentTest.id,
+          score,
+          total_questions: total,
+          percentage: parseFloat(pct)
+        });
 
-      clearQuizProgress(String(currentTest.id));
+        clearQuizProgress(String(currentTest.id));
+        document.getElementById("summaryText").innerHTML =
+          `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.`;
+      } else {
+        document.getElementById("summaryText").innerHTML =
+          `Тренування завершено: правильно <strong>${score}</strong> із <strong>${total}</strong> запитань (<strong>${pct}%</strong>). Залишилось помилкових: <strong>${wrongQuestionIds.length}</strong>.`;
+      }
+
       currentTest = null;
+      quizMode = "normal";
 
       document.getElementById("quizSection").classList.add("hidden");
       document.getElementById("summarySection").classList.remove("hidden");
-      document.getElementById("summaryText").innerHTML =
-        `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.`;
     }
 
     async function exitQuiz() {
-      if (currentTest && Object.keys(answersMap).length > 0) {
+      if (currentTest && quizMode === "normal" && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
       currentTest = null;
+      quizMode = "normal";
       document.getElementById("quizSection").classList.add("hidden");
       document.getElementById("summarySection").classList.add("hidden");
       document.getElementById("testsSection").classList.remove("hidden");
+      renderCollectionsCards();
       if (currentUser?.email) {
         await loadTestsAndAccess(normEmail(currentUser.email));
       }
