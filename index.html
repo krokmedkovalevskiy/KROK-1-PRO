@@ -21,7 +21,6 @@
       --success-bg: rgba(22, 163, 74, 0.15);
       --danger: #dc2626;
       --danger-bg: rgba(220, 38, 38, 0.15);
-      --warning: #eab308;
     }
 
     * {
@@ -44,7 +43,6 @@
       padding: 24px 16px 64px;
     }
 
-    /* Header */
     .header {
       background: linear-gradient(135deg, #0b1b3a 0%, #071226 100%);
       border: 1px solid var(--border);
@@ -92,7 +90,6 @@
       font-size: 13px;
     }
 
-    /* Cards & Controls */
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
@@ -194,7 +191,6 @@
       font-size: 13px;
     }
 
-    /* Grid for tests */
     .tests-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
@@ -227,7 +223,6 @@
       font-weight: 700;
     }
 
-    /* Quiz Options A-E */
     .option-btn {
       width: 100%;
       text-align: left;
@@ -324,7 +319,6 @@
 </head>
 <body>
   <div class="container">
-    <!-- Шапка -->
     <header class="header">
       <div>
         <div class="brand-main">KROK-1 PRO</div>
@@ -337,21 +331,28 @@
       </div>
     </header>
 
-    <!-- Блок входу за поштою -->
     <section id="authSection" class="card">
       <div class="card-title">Вхід до платформи за поштою</div>
       <p class="muted">
-        Доступ відкривається лише за персонально підтвердженою поштою у системі. Введіть свою пошту, щоб отримати посилання або код входу.
+        Доступ відкривається лише за персонально підтвердженою поштою у системі. Введіть пошту, натисніть кнопку надсилання та перейдіть за посиланням у листі (або введіть код, якщо він є в листі).
       </p>
       <label for="loginEmail">Електронна пошта</label>
       <input id="loginEmail" type="email" placeholder="student@example.com" />
       <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
         <button class="btn" onclick="sendMagicLink()">Надіслати посилання для входу</button>
       </div>
+
+      <div id="otpBox" class="hidden" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
+        <label for="otpCode">Код підтвердження з листа (якщо прийшов код замість посилання)</label>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <input id="otpCode" type="text" inputmode="numeric" placeholder="123456" style="max-width: 220px;" />
+          <button class="btn btn-success" onclick="verifyOtpCode()">Підтвердити код</button>
+        </div>
+      </div>
+
       <div id="authStatus" class="msg-status"></div>
     </section>
 
-    <!-- Адмін-панель (тільки для vitalijkovalevskij33@gmail.com) -->
     <section id="adminSection" class="card hidden">
       <div class="card-title">Адмін-панель викладача</div>
       <div class="tabs">
@@ -360,7 +361,6 @@
         <button class="btn btn-sm btn-secondary" onclick="switchAdminTab('tabResults')">3. Результати учнів</button>
       </div>
 
-      <!-- Вкладка 1: Створення тесту та завантаження питань -->
       <div id="tabAddTest">
         <div class="row-2">
           <div>
@@ -413,7 +413,6 @@ E: Центросома
         <div id="adminStatus" class="msg-status"></div>
       </div>
 
-      <!-- Вкладка 2: Персональні доступи -->
       <div id="tabAccess" class="hidden">
         <div class="row-2">
           <div>
@@ -432,21 +431,18 @@ E: Центросома
         <div id="accessListContainer"></div>
       </div>
 
-      <!-- Вкладка 3: Результати -->
       <div id="tabResults" class="hidden">
         <button class="btn btn-sm btn-secondary" onclick="loadAdminResults()">Оновити результати</button>
         <div id="resultsTableContainer"></div>
       </div>
     </section>
 
-    <!-- Список доступних тестів -->
     <section id="testsSection" class="card hidden">
       <div class="card-title">Доступні тести</div>
       <p id="testsHint" class="muted">Завантаження списку тестів...</p>
       <div id="testsGrid" class="tests-grid"></div>
     </section>
 
-    <!-- Вікно проходження тесту -->
     <section id="quizSection" class="card hidden">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
         <div>
@@ -466,7 +462,6 @@ E: Центросома
       </div>
     </section>
 
-    <!-- Підсумок тесту -->
     <section id="summarySection" class="card hidden">
       <div class="card-title">Результат проходження тесту</div>
       <div id="summaryText" style="font-size: 17px; margin-bottom: 16px;"></div>
@@ -490,7 +485,6 @@ E: Центросома
     let qIndex = 0;
     let score = 0;
 
-    // Ініціалізація сесії
     async function initApp() {
       const { data: { session } } = await sb.auth.getSession();
       handleAuthChange(session?.user || null);
@@ -545,12 +539,32 @@ E: Центросома
       statusEl.textContent = "Надсилаємо посилання...";
       const { error } = await sb.auth.signInWithOtp({
         email,
-        options: { emailRedirectTo: window.location.href }
+        options: { emailRedirectTo: window.location.origin + window.location.pathname }
       });
       if (error) {
         statusEl.textContent = "Помилка входу: " + error.message;
       } else {
-        statusEl.textContent = "Посилання надіслано на " + email + ". Перевірте пошту (зокрема папку «Спам»).";
+        document.getElementById("otpBox").classList.remove("hidden");
+        statusEl.textContent = "Надіслано на " + email + ". Перейдіть за посиланням у листі або введіть код, якщо він є в листі.";
+      }
+    }
+
+    async function verifyOtpCode() {
+      const email = document.getElementById("loginEmail").value.trim();
+      const token = document.getElementById("otpCode").value.trim();
+      const statusEl = document.getElementById("authStatus");
+      if (!email || !token) {
+        statusEl.textContent = "Введіть пошту та код із листа.";
+        return;
+      }
+      statusEl.textContent = "Перевіряємо код...";
+      const { error } = await sb.auth.verifyOtp({
+        email,
+        token,
+        type: "email"
+      });
+      if (error) {
+        statusEl.textContent = "Помилка перевірки коду: " + error.message;
       }
     }
 
@@ -621,7 +635,6 @@ E: Центросома
       });
     }
 
-    // Проходження тесту
     async function startTest(testId) {
       currentTest = allowedTests.find(t => t.id === testId);
       if (!currentTest) return;
@@ -738,7 +751,6 @@ E: Центросома
       document.getElementById("testsSection").classList.remove("hidden");
     }
 
-    // Адмін-функції
     function toggleAdminPanel() {
       if (!isAdmin) return;
       const sec = document.getElementById("adminSection");
