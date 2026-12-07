@@ -670,7 +670,13 @@ E: Центросома
     const COLLECTIONS_META_TEST_ID = "user_collections";
     const THEME_STORAGE_KEY = "krok_theme_mode";
 
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    });
 
     let currentUser = null;
     let isAdmin = false;
@@ -1094,10 +1100,10 @@ E: Центросома
       } catch (_e) {}
     }
 
-    async function registerDeviceSession(email) {
+    async function registerDeviceSession(email, existingToken = null) {
       const cleanEmail = normEmail(email);
       if (!cleanEmail) return;
-      const token = crypto.randomUUID();
+      const token = existingToken || crypto.randomUUID();
       try {
         localStorage.setItem(tokenKey(cleanEmail), token);
       } catch (_e) {}
@@ -1130,11 +1136,6 @@ E: Центросома
         localToken = localStorage.getItem(tokenKey(cleanEmail));
       } catch (_e) {}
 
-      if (!localToken) {
-        await registerDeviceSession(cleanEmail);
-        return true;
-      }
-
       const { data, error } = await sb
         .from("active_sessions")
         .select("session_token")
@@ -1146,7 +1147,14 @@ E: Центросома
       }
 
       if (!data || !data.session_token) {
-        await registerDeviceSession(cleanEmail);
+        await registerDeviceSession(cleanEmail, localToken);
+        return true;
+      }
+
+      if (!localToken) {
+        try {
+          localStorage.setItem(tokenKey(cleanEmail), data.session_token);
+        } catch (_e) {}
         return true;
       }
 
@@ -1182,22 +1190,27 @@ E: Центросома
         if (document.visibilityState === "visible" && !isPasswordRecoveryMode) {
           verifyDeviceSession(cleanEmail);
         }
-      }, 10000);
+      }, 30000);
     }
 
     function handleVisibilityChange() {
       if (document.visibilityState !== "visible" || isPasswordRecoveryMode) return;
-      const cleanEmail = normEmail(currentUser?.email || boundEmail);
-      if (!cleanEmail || isForcingLogout) return;
-
       if (visibilityCheckTimer) {
         clearTimeout(visibilityCheckTimer);
       }
-      visibilityCheckTimer = setTimeout(() => {
-        if (document.visibilityState === "visible" && !isForcingLogout && !isPasswordRecoveryMode) {
-          verifyDeviceSession(cleanEmail);
-        }
-      }, 800);
+      visibilityCheckTimer = setTimeout(async () => {
+        if (document.visibilityState !== "visible" || isForcingLogout || isPasswordRecoveryMode) return;
+        try {
+          const { data: { session } } = await sb.auth.getSession();
+          const activeEmail = normEmail(session?.user?.email || currentUser?.email || boundEmail);
+          if (!activeEmail) return;
+          if (session?.user && !currentUser) {
+            await handleAuthChange(session.user, { freshLogin: false });
+            return;
+          }
+          await verifyDeviceSession(activeEmail);
+        } catch (_e) {}
+      }, 1200);
     }
 
     function showRecoveryScreen() {
@@ -1366,8 +1379,10 @@ E: Центросома
         existingLocalToken = localStorage.getItem(tokenKey(email));
       } catch (_e) {}
 
-      if (opts.freshLogin || switchedAccount || !existingLocalToken) {
+      if (opts.freshLogin || switchedAccount) {
         await registerDeviceSession(email);
+      } else if (!existingLocalToken) {
+        await verifyDeviceSession(email);
       } else {
         const ok = await verifyDeviceSession(email);
         if (!ok) return;
