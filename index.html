@@ -348,6 +348,16 @@
       color: #93c5fd;
     }
 
+    .db-alert {
+      background: var(--danger-bg);
+      border: 1px solid var(--danger);
+      color: #fecaca;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+
     .hidden {
       display: none !important;
     }
@@ -384,6 +394,8 @@
         <button class="btn btn-secondary btn-sm" onclick="logout()">Вийти</button>
       </div>
     </header>
+
+    <div id="dbAlertBox" class="db-alert hidden"></div>
 
     <section id="authSection" class="card">
       <div class="card-title">Вхід до платформи</div>
@@ -544,7 +556,19 @@ E: Центросома
     let answersMap = {};
     let sessionWatchInterval = null;
     let isForcingLogout = false;
-    let initializedForUserEmail = null;
+    let sessionInitialized = false;
+
+    function showDbAlert(message) {
+      const box = document.getElementById("dbAlertBox");
+      if (!box) return;
+      if (!message) {
+        box.textContent = "";
+        box.classList.add("hidden");
+        return;
+      }
+      box.textContent = message;
+      box.classList.remove("hidden");
+    }
 
     function getProgressKey(testId) {
       const email = (currentUser?.email || "guest").trim().toLowerCase();
@@ -570,7 +594,9 @@ E: Центросома
           { onConflict: "email,test_id" }
         );
       if (error) {
-        console.error("Помилка запису test_progress:", error.message);
+        showDbAlert("Помилка збереження прогресу в базі (test_progress): " + error.message);
+      } else {
+        showDbAlert("");
       }
     }
 
@@ -584,7 +610,7 @@ E: Центросома
         .eq("test_id", String(testId))
         .maybeSingle();
       if (error) {
-        console.error("Помилка читання test_progress:", error.message);
+        showDbAlert("Помилка читання прогресу з бази (test_progress): " + error.message);
         return null;
       }
       return data?.progress_data || null;
@@ -599,7 +625,7 @@ E: Центросома
         .eq("email", cleanEmail)
         .eq("test_id", String(testId));
       if (error) {
-        console.error("Помилка видалення test_progress:", error.message);
+        showDbAlert("Помилка очищення прогресу в базі (test_progress): " + error.message);
       }
     }
 
@@ -652,14 +678,11 @@ E: Центросома
       } catch (_e) {}
     }
 
-    async function registerDeviceSession(email, forceNewToken = true) {
+    async function registerDeviceSession(email) {
       if (!email) return;
       const cleanEmail = email.trim().toLowerCase();
-      let token = localStorage.getItem(SESSION_TOKEN_KEY);
-      if (forceNewToken || !token) {
-        token = crypto.randomUUID();
-        localStorage.setItem(SESSION_TOKEN_KEY, token);
-      }
+      const token = crypto.randomUUID();
+      localStorage.setItem(SESSION_TOKEN_KEY, token);
 
       const { error } = await sb
         .from("active_sessions")
@@ -673,11 +696,9 @@ E: Центросома
         );
 
       if (error) {
-        console.error("Помилка запису active_sessions:", error.message);
-        const authStatus = document.getElementById("authStatus");
-        if (authStatus) {
-          authStatus.textContent = "Помилка сесії в базі: " + error.message;
-        }
+        showDbAlert("Помилка запису сесії в базі (active_sessions): " + error.message);
+      } else {
+        showDbAlert("");
       }
     }
 
@@ -687,7 +708,7 @@ E: Центросома
       const localToken = localStorage.getItem(SESSION_TOKEN_KEY);
 
       if (!localToken) {
-        await registerDeviceSession(cleanEmail, true);
+        await registerDeviceSession(cleanEmail);
         return true;
       }
 
@@ -697,7 +718,15 @@ E: Центросома
         .eq("email", cleanEmail)
         .maybeSingle();
 
-      if (error || !data || !data.session_token) return true;
+      if (error) {
+        showDbAlert("Помилка перевірки сесії (active_sessions): " + error.message);
+        return true;
+      }
+
+      if (!data || !data.session_token) {
+        await registerDeviceSession(cleanEmail);
+        return true;
+      }
 
       if (data.session_token !== localToken) {
         isForcingLogout = true;
@@ -722,16 +751,17 @@ E: Центросома
       }
       sessionWatchInterval = setInterval(() => {
         verifyDeviceSession(email);
-      }, 15000);
+      }, 10000);
     }
 
     async function initApp() {
       const { data: { session } } = await sb.auth.getSession();
-      await handleAuthChange(session?.user || null, { freshVisit: true });
+      await handleAuthChange(session?.user || null, { forceNewSession: true });
 
       sb.auth.onAuthStateChange(async (event, session) => {
-        const isSignIn = event === "SIGNED_IN";
-        await handleAuthChange(session?.user || null, { freshVisit: isSignIn });
+        if (event === "INITIAL_SESSION") return;
+        const forceNew = event === "SIGNED_IN";
+        await handleAuthChange(session?.user || null, { forceNewSession: forceNew });
       });
     }
 
@@ -743,7 +773,7 @@ E: Центросома
       const adminBtn = document.getElementById("btnAdminToggle");
 
       if (!user) {
-        initializedForUserEmail = null;
+        sessionInitialized = false;
         if (sessionWatchInterval) {
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
@@ -772,9 +802,9 @@ E: Центросома
         document.getElementById("adminSection").classList.add("hidden");
       }
 
-      if (opts.freshVisit || initializedForUserEmail !== email) {
-        initializedForUserEmail = email;
-        await registerDeviceSession(email, true);
+      if (opts.forceNewSession || !sessionInitialized) {
+        sessionInitialized = true;
+        await registerDeviceSession(email);
       } else {
         const sessionOk = await verifyDeviceSession(email);
         if (!sessionOk) return;
@@ -798,7 +828,8 @@ E: Центросома
         statusEl.textContent = "Помилка входу: " + error.message;
         return;
       }
-      await registerDeviceSession(data?.user?.email || email, true);
+      sessionInitialized = true;
+      await registerDeviceSession(data?.user?.email || email);
     }
 
     async function signUpWithPassword() {
@@ -826,6 +857,7 @@ E: Центросома
         clearInterval(sessionWatchInterval);
         sessionWatchInterval = null;
       }
+      sessionInitialized = false;
       localStorage.removeItem(SESSION_TOKEN_KEY);
       await sb.auth.signOut();
     }
@@ -879,26 +911,28 @@ E: Центросома
       hint.textContent = `Доступно тестів: ${allowedTests.length}`;
 
       let cloudProgressByTest = {};
-      try {
-        const { data: pRows } = await sb
-          .from("test_progress")
-          .select("test_id, progress_data")
-          .eq("email", userEmail);
-        if (Array.isArray(pRows)) {
-          pRows.forEach(r => {
-            if (r.test_id && r.progress_data) {
-              cloudProgressByTest[r.test_id] = r.progress_data;
-            }
-          });
-        }
-      } catch (_e) {}
+      const { data: pRows, error: pError } = await sb
+        .from("test_progress")
+        .select("test_id, progress_data")
+        .eq("email", userEmail);
+
+      if (pError) {
+        showDbAlert("Помилка завантаження прогресу (test_progress): " + pError.message);
+      } else if (Array.isArray(pRows)) {
+        pRows.forEach(r => {
+          if (r.test_id && r.progress_data) {
+            cloudProgressByTest[String(r.test_id)] = r.progress_data;
+          }
+        });
+      }
 
       allowedTests.forEach(t => {
-        const localSaved = loadLocalQuizProgress(t.id);
-        const cloudSaved = cloudProgressByTest[t.id] || null;
-        let saved = localSaved;
-        if (cloudSaved && (!localSaved || (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0))) {
-          saved = cloudSaved;
+        const testKey = String(t.id);
+        const localSaved = loadLocalQuizProgress(testKey);
+        const cloudSaved = cloudProgressByTest[testKey] || null;
+        let saved = cloudSaved || localSaved;
+        if (cloudSaved && localSaved && (localSaved.updatedAt || 0) > (cloudSaved.updatedAt || 0)) {
+          saved = localSaved;
         }
 
         const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
@@ -922,7 +956,7 @@ E: Центросома
       const sessionOk = await verifyDeviceSession(currentUser?.email);
       if (!sessionOk) return;
 
-      currentTest = allowedTests.find(t => t.id === testId);
+      currentTest = allowedTests.find(t => String(t.id) === String(testId));
       if (!currentTest) return;
 
       const { data: questions, error } = await sb
@@ -941,11 +975,12 @@ E: Центросома
       score = 0;
       answersMap = {};
 
-      const localSaved = loadLocalQuizProgress(testId);
-      const cloudSaved = await loadProgressFromCloud(testId);
-      let saved = localSaved;
-      if (cloudSaved && (!localSaved || (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0))) {
-        saved = cloudSaved;
+      const testKey = String(testId);
+      const localSaved = loadLocalQuizProgress(testKey);
+      const cloudSaved = await loadProgressFromCloud(testKey);
+      let saved = cloudSaved || localSaved;
+      if (cloudSaved && localSaved && (localSaved.updatedAt || 0) > (cloudSaved.updatedAt || 0)) {
+        saved = localSaved;
       }
 
       const savedAnswersCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
@@ -960,7 +995,7 @@ E: Центросома
             : 0;
           recalculateScoreFromAnswers();
         } else {
-          clearQuizProgress(testId);
+          clearQuizProgress(testKey);
         }
       }
 
@@ -1122,7 +1157,7 @@ E: Центросома
         percentage: parseFloat(pct)
       });
 
-      clearQuizProgress(currentTest.id);
+      clearQuizProgress(String(currentTest.id));
       currentTest = null;
 
       document.getElementById("quizSection").classList.add("hidden");
