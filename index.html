@@ -223,6 +223,60 @@
       font-weight: 700;
     }
 
+    .question-nav-wrap {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
+
+    .question-nav-title {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .question-nav-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .q-num-btn {
+      min-width: 36px;
+      height: 34px;
+      padding: 0 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.06s, border-color 0.15s, background 0.15s;
+    }
+
+    .q-num-btn:hover {
+      border-color: #60a5fa;
+    }
+
+    .q-num-correct {
+      background: var(--success-bg);
+      border-color: var(--success);
+      color: #86efac;
+    }
+
+    .q-num-wrong {
+      background: var(--danger-bg);
+      border-color: var(--danger);
+      color: #fca5a5;
+    }
+
+    .q-num-current {
+      box-shadow: 0 0 0 2px #ffffff;
+    }
+
     .option-btn {
       width: 100%;
       text-align: left;
@@ -448,6 +502,11 @@ E: Центросома
         <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">Зберегти і вийти до списку</button>
       </div>
 
+      <div class="question-nav-wrap">
+        <div class="question-nav-title">Перехід до запитання (зелений — правильно, червоний — помилка, без кольору — ще не пройдено):</div>
+        <div id="questionNavGrid" class="question-nav-grid"></div>
+      </div>
+
       <div id="questionText" style="font-size: 17px; font-weight: 600; margin-bottom: 16px;"></div>
       <div id="optionsContainer"></div>
       <div id="explanationBox" class="explanation-box hidden"></div>
@@ -482,7 +541,7 @@ E: Центросома
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
-    let answeredCurrent = false;
+    let answersMap = {}; // { [index]: { chosen: "A", isCorrect: true/false } }
     let sessionWatchInterval = null;
     let isForcingLogout = false;
 
@@ -491,12 +550,17 @@ E: Центросома
       return `${QUIZ_PROGRESS_PREFIX}${email}_${testId}`;
     }
 
+    function recalculateScoreFromAnswers() {
+      score = Object.values(answersMap).filter(item => item && item.isCorrect).length;
+    }
+
     function saveQuizProgress() {
       if (!currentTest || !currentQuestions.length) return;
+      recalculateScoreFromAnswers();
       const payload = {
         qIndex,
         score,
-        answeredCurrent,
+        answersMap,
         totalQuestions: currentQuestions.length,
         updatedAt: Date.now()
       };
@@ -686,7 +750,7 @@ E: Центросома
     }
 
     async function logout() {
-      if (currentTest && (qIndex > 0 || answeredCurrent)) {
+      if (currentTest && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
       if (sessionWatchInterval) {
@@ -747,7 +811,8 @@ E: Центросома
 
       allowedTests.forEach(t => {
         const saved = loadQuizProgress(t.id);
-        const hasSaved = saved && saved.totalQuestions && (saved.qIndex > 0 || saved.score > 0);
+        const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
+        const hasSaved = saved && saved.totalQuestions && answeredCount > 0;
         const card = document.createElement("div");
         card.className = "test-item";
         card.innerHTML = `
@@ -755,7 +820,7 @@ E: Центросома
             <div class="test-num">Тест №${t.test_number}</div>
             <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
             <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
-            ${hasSaved ? `<div class="msg-status" style="margin-top:8px;">Збережено прогрес: питання ${Math.min(saved.qIndex + 1, saved.totalQuestions)} з ${saved.totalQuestions}</div>` : ""}
+            ${hasSaved ? `<div class="msg-status" style="margin-top:8px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>` : ""}
           </div>
           <button class="btn btn-sm" onclick="startTest('${t.id}')">${hasSaved ? "Продовжити тест" : "Розпочати тест"}</button>
         `;
@@ -784,22 +849,20 @@ E: Центросома
       currentQuestions = questions;
       qIndex = 0;
       score = 0;
-      answeredCurrent = false;
+      answersMap = {};
 
       const saved = loadQuizProgress(testId);
-      if (
-        saved &&
-        saved.totalQuestions === questions.length &&
-        typeof saved.qIndex === "number" &&
-        saved.qIndex > 0 &&
-        saved.qIndex < questions.length
-      ) {
+      const savedAnswersCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
+      if (saved && saved.totalQuestions === questions.length && savedAnswersCount > 0) {
         const resume = confirm(
-          `У вас збережено прогрес у цьому тесті (зупинились на питанні ${saved.qIndex + 1} з ${questions.length}). Продовжити з того місця?`
+          `У вас збережено прогрес у цьому тесті (відповідей: ${savedAnswersCount} з ${questions.length}). Продовжити з того місця?`
         );
         if (resume) {
-          qIndex = saved.qIndex;
-          score = Number(saved.score) || 0;
+          answersMap = saved.answersMap || {};
+          qIndex = (typeof saved.qIndex === "number" && saved.qIndex >= 0 && saved.qIndex < questions.length)
+            ? saved.qIndex
+            : 0;
+          recalculateScoreFromAnswers();
         } else {
           clearQuizProgress(testId);
         }
@@ -813,9 +876,43 @@ E: Центросома
       renderQuestion();
     }
 
+    function renderQuestionNav() {
+      const navGrid = document.getElementById("questionNavGrid");
+      if (!navGrid) return;
+      navGrid.innerHTML = "";
+
+      currentQuestions.forEach((_q, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "q-num-btn";
+        btn.textContent = String(idx + 1);
+
+        const ans = answersMap[idx];
+        if (ans) {
+          btn.classList.add(ans.isCorrect ? "q-num-correct" : "q-num-wrong");
+        }
+        if (idx === qIndex) {
+          btn.classList.add("q-num-current");
+        }
+
+        btn.onclick = () => jumpToQuestion(idx);
+        navGrid.appendChild(btn);
+      });
+    }
+
+    function jumpToQuestion(targetIndex) {
+      if (targetIndex < 0 || targetIndex >= currentQuestions.length) return;
+      qIndex = targetIndex;
+      saveQuizProgress();
+      renderQuestion();
+    }
+
     function renderQuestion() {
-      answeredCurrent = false;
+      renderQuestionNav();
+
       const q = currentQuestions[qIndex];
+      const existingAnswer = answersMap[qIndex] || null;
+
       document.getElementById("quizTestLabel").textContent = `Тест №${currentTest.test_number}: ${currentTest.title}`;
       document.getElementById("quizProgress").textContent = `Запитання ${qIndex + 1} з ${currentQuestions.length}`;
       document.getElementById("questionText").textContent = q.question_text;
@@ -840,16 +937,43 @@ E: Центросома
 
       options.forEach(opt => {
         const btn = document.createElement("button");
+        btn.type = "button";
         btn.className = "option-btn";
         btn.innerHTML = `<span class="option-letter">${opt.letter}.</span><span>${escapeHtml(opt.text)}</span>`;
-        btn.onclick = () => selectOption(opt.letter, q.correct_option, q.explanation, btn);
+
+        if (existingAnswer) {
+          btn.disabled = true;
+          if (opt.letter === q.correct_option) {
+            btn.classList.add("option-correct");
+          }
+          if (opt.letter === existingAnswer.chosen && !existingAnswer.isCorrect) {
+            btn.classList.add("option-wrong");
+          }
+        } else {
+          btn.onclick = () => selectOption(opt.letter, q.correct_option, q.explanation, btn);
+        }
+
         container.appendChild(btn);
       });
+
+      if (existingAnswer) {
+        expBox.innerHTML = `<strong>Правильна відповідь: ${q.correct_option}.</strong><br/>${escapeHtml(q.explanation || "Пояснення відсутнє.")}`;
+        expBox.classList.remove("hidden");
+
+        if (qIndex < currentQuestions.length - 1) {
+          document.getElementById("nextQuestionBtn").classList.remove("hidden");
+        } else {
+          document.getElementById("finishQuizBtn").classList.remove("hidden");
+        }
+      }
     }
 
     function selectOption(chosen, correct, explanation, clickedBtn) {
-      if (answeredCurrent) return;
-      answeredCurrent = true;
+      if (answersMap[qIndex]) return;
+
+      const isCorrect = chosen === correct;
+      answersMap[qIndex] = { chosen, isCorrect };
+      recalculateScoreFromAnswers();
 
       const allBtns = document.querySelectorAll("#optionsContainer .option-btn");
       allBtns.forEach(b => {
@@ -860,9 +984,7 @@ E: Центросома
         }
       });
 
-      if (chosen === correct) {
-        score++;
-      } else {
+      if (!isCorrect) {
         clickedBtn.classList.add("option-wrong");
       }
 
@@ -877,19 +999,22 @@ E: Центросома
       }
 
       saveQuizProgress();
+      renderQuestionNav();
     }
 
     function nextQuestion() {
-      qIndex++;
-      answeredCurrent = false;
-      saveQuizProgress();
-      renderQuestion();
+      if (qIndex < currentQuestions.length - 1) {
+        qIndex++;
+        saveQuizProgress();
+        renderQuestion();
+      }
     }
 
     async function finishQuiz() {
       const sessionOk = await verifyDeviceSession(currentUser?.email);
       if (!sessionOk) return;
 
+      recalculateScoreFromAnswers();
       const total = currentQuestions.length;
       const pct = ((score / total) * 100).toFixed(2);
 
@@ -911,7 +1036,7 @@ E: Центросома
     }
 
     async function exitQuiz() {
-      if (currentTest && (qIndex > 0 || answeredCurrent)) {
+      if (currentTest && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
       currentTest = null;
