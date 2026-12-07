@@ -1,277 +1,973 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KROK-1 PRO | Тестування</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KROK-1 PRO — med_kovalevskiy_</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg-dark: #061024;
+      --bg-card: #0c1d3d;
+      --bg-card-hover: #132954;
+      --bg-input: #08152e;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.16);
+      --border: #1e3a6e;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --success: #16a34a;
+      --success-bg: rgba(22, 163, 74, 0.15);
+      --danger: #dc2626;
+      --danger-bg: rgba(220, 38, 38, 0.15);
+      --warning: #eab308;
+    }
 
-<style>
-* { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f1f5fb;
-  color: #172b4d;
-  min-height: 100vh;
-}
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #0f2552 0%, var(--bg-dark) 60%);
+      color: var(--text-main);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
 
-header {
-  background: #102b50;
-  color: white;
-  padding: 24px 20px;
-  text-align: center;
-}
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 24px 16px 64px;
+    }
 
-.logo {
-  font-size: 13px;
-  letter-spacing: 3px;
-  color: #8bbcff;
-  font-weight: 800;
-}
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, #0b1b3a 0%, #071226 100%);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
 
-.handle {
-  font-size: 18px;
-  letter-spacing: 0.4px;
-  color: #ffffff;
-  font-weight: 700;
-  margin-top: 6px;
-}
+    .brand-main {
+      font-size: clamp(24px, 4vw, 34px);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+      line-height: 1.1;
+    }
 
-header h1 {
-  font-size: 25px;
-  margin: 12px 0 5px;
-}
+    .brand-sub {
+      font-size: clamp(14px, 2vw, 17px);
+      font-weight: 500;
+      color: #ffffff;
+      opacity: 0.92;
+      margin-top: 4px;
+      letter-spacing: 0.02em;
+    }
 
-header p {
-  color: #c5d7ed;
-  font-size: 14px;
-  margin: 0;
-}
+    .user-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
 
-.container {
-  max-width: 650px;
-  margin: 35px auto;
-  padding: 0 16px;
-}
+    .badge {
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+    }
 
-.info {
-  display: flex;
-  justify-content: space-between;
-  color: #64748b;
-  font-size: 13px;
-  margin-bottom: 14px;
-}
+    /* Cards & Controls */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
 
-.card {
-  background: white;
-  border-radius: 18px;
-  padding: 25px;
-  box-shadow: 0 8px 30px rgba(20, 50, 90, 0.07);
-}
+    .card-title {
+      font-size: 19px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      color: #ffffff;
+    }
 
-.tag {
-  display: inline-block;
-  background: #e8f2ff;
-  color: #1764b0;
-  padding: 7px 12px;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: bold;
-}
+    .muted {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
 
-h2 {
-  font-size: 21px;
-  line-height: 1.45;
-  margin: 23px 0;
-}
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
 
-.option {
-  border: 1px solid #dce5f0;
-  padding: 15px;
-  border-radius: 12px;
-  margin: 11px 0;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  transition: 0.2s;
-  font-size: 15px;
-}
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
 
-.option:hover {
-  border-color: #3988dc;
-  background: #f5f9ff;
-}
+    textarea {
+      min-height: 150px;
+      resize: vertical;
+      font-family: inherit;
+    }
 
-.option.selected {
-  border: 2px solid #287bd0;
-  background: #edf5ff;
-}
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      margin-top: 12px;
+    }
 
-.letter {
-  background: #edf1f7;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  font-weight: bold;
-  flex-shrink: 0;
-}
+    label:first-child {
+      margin-top: 0;
+    }
 
-button {
-  width: 100%;
-  border: none;
-  border-radius: 11px;
-  padding: 15px;
-  margin-top: 18px;
-  background: #1769b7;
-  color: white;
-  font-size: 15px;
-  font-weight: bold;
-  cursor: pointer;
-}
+    .btn {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.05s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
 
-button:disabled {
-  background: #aabbd0;
-  cursor: not-allowed;
-}
+    .btn:hover {
+      background: var(--accent-hover);
+    }
 
-.result {
-  display: none;
-  margin-top: 20px;
-  padding: 17px;
-  background: #edf5ff;
-  border-radius: 12px;
-  line-height: 1.6;
-}
+    .btn:active {
+      transform: scale(0.99);
+    }
 
-footer {
-  text-align: center;
-  color: #8a9bb0;
-  font-size: 12px;
-  padding: 25px;
-}
-</style>
+    .btn-secondary {
+      background: #162b57;
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #1e3a73;
+    }
+
+    .btn-success {
+      background: var(--success);
+    }
+
+    .btn-success:hover {
+      background: #15803d;
+    }
+
+    .btn-sm {
+      padding: 7px 12px;
+      font-size: 13px;
+    }
+
+    /* Grid for tests */
+    .tests-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .test-item {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .test-item:hover {
+      border-color: #3b82f6;
+      background: var(--bg-card-hover);
+    }
+
+    .test-num {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #60a5fa;
+      font-weight: 700;
+    }
+
+    /* Quiz Options A-E */
+    .option-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 12px;
+      padding: 13px 16px;
+      margin-bottom: 10px;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      transition: all 0.18s;
+    }
+
+    .option-btn:hover:not(:disabled) {
+      border-color: #60a5fa;
+      background: var(--bg-card-hover);
+    }
+
+    .option-btn:disabled {
+      cursor: default;
+    }
+
+    .option-letter {
+      font-weight: 700;
+      min-width: 24px;
+      color: #93c5fd;
+    }
+
+    .option-correct {
+      background: var(--success-bg) !important;
+      border-color: var(--success) !important;
+    }
+
+    .option-wrong {
+      background: var(--danger-bg) !important;
+      border-color: var(--danger) !important;
+    }
+
+    .explanation-box {
+      background: rgba(15, 37, 82, 0.7);
+      border-left: 4px solid #3b82f6;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 14px;
+      font-size: 14px;
+      color: #e2e8f0;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .msg-status {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #93c5fd;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 8px;
+      text-align: left;
+    }
+
+    th {
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+  </style>
 </head>
-
 <body>
+  <div class="container">
+    <!-- Шапка -->
+    <header class="header">
+      <div>
+        <div class="brand-main">KROK-1 PRO</div>
+        <div class="brand-sub">med_kovalevskiy_</div>
+      </div>
+      <div id="userBar" class="user-bar hidden">
+        <span id="userEmailBadge" class="badge"></span>
+        <button id="btnAdminToggle" class="btn btn-secondary btn-sm hidden" onclick="toggleAdminPanel()">Адмін-панель</button>
+        <button class="btn btn-secondary btn-sm" onclick="logout()">Вийти</button>
+      </div>
+    </header>
 
-<header>
-  <div class="logo">KROK-1 PRO</div>
-  <div class="handle">med_kovalevskiy_</div>
-  <h1>Медичне тестування</h1>
-  <p>Перевір свої знання. Досягни результату.</p>
-</header>
+    <!-- Блок входу за поштою -->
+    <section id="authSection" class="card">
+      <div class="card-title">Вхід до платформи за поштою</div>
+      <p class="muted">
+        Доступ відкривається лише за персонально підтвердженою поштою у системі. Введіть свою пошту, щоб отримати посилання або код входу.
+      </p>
+      <label for="loginEmail">Електронна пошта</label>
+      <input id="loginEmail" type="email" placeholder="student@example.com" />
+      <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+        <button class="btn" onclick="sendMagicLink()">Надіслати посилання для входу</button>
+      </div>
+      <div id="authStatus" class="msg-status"></div>
+    </section>
 
-<div class="container">
+    <!-- Адмін-панель (тільки для vitalijkovalevskij33@gmail.com) -->
+    <section id="adminSection" class="card hidden">
+      <div class="card-title">Адмін-панель викладача</div>
+      <div class="tabs">
+        <button class="btn btn-sm btn-secondary" onclick="switchAdminTab('tabAddTest')">1. Створити тест і додати питання (A–E)</button>
+        <button class="btn btn-sm btn-secondary" onclick="switchAdminTab('tabAccess')">2. Доступи учнів</button>
+        <button class="btn btn-sm btn-secondary" onclick="switchAdminTab('tabResults')">3. Результати учнів</button>
+      </div>
 
-  <div class="info">
-    <span>Тема: Попередній перегляд інтерфейсу</span>
-    <span>Запитання 1 / 1</span>
+      <!-- Вкладка 1: Створення тесту та завантаження питань -->
+      <div id="tabAddTest">
+        <div class="row-2">
+          <div>
+            <label for="newTestNumber">Номер уроку / тесту (1–40)</label>
+            <input id="newTestNumber" type="number" min="1" placeholder="1" />
+          </div>
+          <div>
+            <label for="newTestTitle">Назва тесту</label>
+            <input id="newTestTitle" type="text" placeholder="Наприклад: Молекулярна біологія" />
+          </div>
+        </div>
+        <label for="newTestDesc">Короткий опис (необов'язково)</label>
+        <input id="newTestDesc" type="text" placeholder="Тема, блок або примітка" />
+        <div style="margin-top: 12px;">
+          <button class="btn btn-success" onclick="createTest()">Створити тест у базі</button>
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
+
+        <div class="card-title" style="font-size: 16px;">Швидке завантаження пачки питань (5 варіантів A–E)</div>
+        <label for="targetTestSelect">Оберіть тест, до якого додаються питання</label>
+        <select id="targetTestSelect"></select>
+
+        <label for="bulkQuestionsInput">
+          Вставте питання у форматі (кожне питання розділяйте порожнім рядком):
+        </label>
+        <p class="muted" style="margin-bottom: 8px;">
+          Формат кожного блоку:<br />
+          <b>П:</b> Текст запитання<br />
+          <b>A:</b> Варіант A<br />
+          <b>B:</b> Варіант B<br />
+          <b>C:</b> Варіант C<br />
+          <b>D:</b> Варіант D<br />
+          <b>E:</b> Варіант E<br />
+          <b>Відповідь:</b> C<br />
+          <b>Пояснення:</b> Коротке пояснення правильної відповіді
+        </p>
+        <textarea id="bulkQuestionsInput" placeholder="П: Яка структура відповідає за синтез білка?
+A: Лізосома
+B: Рибосома
+C: Апарат Гольджі
+D: Пероксисома
+E: Центросома
+Відповідь: B
+Пояснення: Рибосоми здійснюють трансляцію — синтез поліпептидного ланцюга."></textarea>
+
+        <div style="margin-top: 12px;">
+          <button class="btn" onclick="importBulkQuestions()">Завантажити питання в тест</button>
+        </div>
+        <div id="adminStatus" class="msg-status"></div>
+      </div>
+
+      <!-- Вкладка 2: Персональні доступи -->
+      <div id="tabAccess" class="hidden">
+        <div class="row-2">
+          <div>
+            <label for="accessEmail">Пошта учня</label>
+            <input id="accessEmail" type="email" placeholder="student@gmail.com" />
+          </div>
+          <div>
+            <label for="accessTestSelect">Тест (або УСІ тести)</label>
+            <select id="accessTestSelect"></select>
+          </div>
+        </div>
+        <div style="margin-top: 12px;">
+          <button class="btn btn-success" onclick="grantStudentAccess()">Надати доступ</button>
+        </div>
+        <div id="accessStatus" class="msg-status"></div>
+        <div id="accessListContainer"></div>
+      </div>
+
+      <!-- Вкладка 3: Результати -->
+      <div id="tabResults" class="hidden">
+        <button class="btn btn-sm btn-secondary" onclick="loadAdminResults()">Оновити результати</button>
+        <div id="resultsTableContainer"></div>
+      </div>
+    </section>
+
+    <!-- Список доступних тестів -->
+    <section id="testsSection" class="card hidden">
+      <div class="card-title">Доступні тести</div>
+      <p id="testsHint" class="muted">Завантаження списку тестів...</p>
+      <div id="testsGrid" class="tests-grid"></div>
+    </section>
+
+    <!-- Вікно проходження тесту -->
+    <section id="quizSection" class="card hidden">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
+        <div>
+          <div id="quizTestLabel" class="test-num"></div>
+          <div id="quizProgress" class="muted"></div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">До списку тестів</button>
+      </div>
+
+      <div id="questionText" style="font-size: 17px; font-weight: 600; margin-bottom: 16px;"></div>
+      <div id="optionsContainer"></div>
+      <div id="explanationBox" class="explanation-box hidden"></div>
+
+      <div style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
+        <button id="nextQuestionBtn" class="btn hidden" onclick="nextQuestion()">Наступне запитання</button>
+        <button id="finishQuizBtn" class="btn btn-success hidden" onclick="finishQuiz()">Завершити тест</button>
+      </div>
+    </section>
+
+    <!-- Підсумок тесту -->
+    <section id="summarySection" class="card hidden">
+      <div class="card-title">Результат проходження тесту</div>
+      <div id="summaryText" style="font-size: 17px; margin-bottom: 16px;"></div>
+      <button class="btn" onclick="exitQuiz()">Повернутися до тестів</button>
+    </section>
   </div>
 
-  <div class="card">
+  <script>
+    const SUPABASE_URL = "https://kfeqvkkdoajqktjydotv.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_pVBwWMvTdJGkvQFYhh-EJA_oSyj393P";
+    const ADMIN_EMAIL = "vitalijkovalevskij33@gmail.com";
 
-    <span class="tag">ДИЗАЙН-ОБОЛОНКА</span>
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    <h2>
-      Які клітини яєчка забезпечують формування
-      гематотестикулярного бар'єра?
-    </h2>
+    let currentUser = null;
+    let isAdmin = false;
+    let allTests = [];
+    let allowedTests = [];
+    let currentTest = null;
+    let currentQuestions = [];
+    let qIndex = 0;
+    let score = 0;
 
-    <div id="options"></div>
+    // Ініціалізація сесії
+    async function initApp() {
+      const { data: { session } } = await sb.auth.getSession();
+      handleAuthChange(session?.user || null);
 
-    <button id="check" disabled onclick="checkAnswer()">
-      Підтвердити відповідь
-    </button>
+      sb.auth.onAuthStateChange((_event, session) => {
+        handleAuthChange(session?.user || null);
+      });
+    }
 
-    <div class="result" id="result"></div>
+    async function handleAuthChange(user) {
+      currentUser = user;
+      const authSection = document.getElementById("authSection");
+      const userBar = document.getElementById("userBar");
+      const testsSection = document.getElementById("testsSection");
+      const adminBtn = document.getElementById("btnAdminToggle");
 
-  </div>
-</div>
+      if (!user) {
+        authSection.classList.remove("hidden");
+        userBar.classList.add("hidden");
+        testsSection.classList.add("hidden");
+        document.getElementById("adminSection").classList.add("hidden");
+        document.getElementById("quizSection").classList.add("hidden");
+        document.getElementById("summarySection").classList.add("hidden");
+        return;
+      }
 
-<footer>
-  KROK-1 PRO · med_kovalevskiy_
-</footer>
+      const email = (user.email || "").toLowerCase();
+      isAdmin = email === ADMIN_EMAIL.toLowerCase();
 
-<script>
-// Демонстраційний приклад лише для перевірки вигляду інтерфейсу
-const answers = [
-  ["A", "Клітини Лейдіга"],
-  ["B", "Клітини Сертолі"],
-  ["C", "Сперматогонії"],
-  ["D", "Первинні сперматоцити"]
-];
+      authSection.classList.add("hidden");
+      userBar.classList.remove("hidden");
+      testsSection.classList.remove("hidden");
+      document.getElementById("userEmailBadge").textContent = user.email;
 
-let selected = null;
+      if (isAdmin) {
+        adminBtn.classList.remove("hidden");
+      } else {
+        adminBtn.classList.add("hidden");
+        document.getElementById("adminSection").classList.add("hidden");
+      }
 
-const options = document.getElementById("options");
-const check = document.getElementById("check");
+      await loadTestsAndAccess(email);
+    }
 
-answers.forEach(([letter, text]) => {
-  const div = document.createElement("div");
-  div.className = "option";
+    async function sendMagicLink() {
+      const email = document.getElementById("loginEmail").value.trim();
+      const statusEl = document.getElementById("authStatus");
+      if (!email) {
+        statusEl.textContent = "Введіть електронну пошту.";
+        return;
+      }
+      statusEl.textContent = "Надсилаємо посилання...";
+      const { error } = await sb.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: window.location.href }
+      });
+      if (error) {
+        statusEl.textContent = "Помилка входу: " + error.message;
+      } else {
+        statusEl.textContent = "Посилання надіслано на " + email + ". Перевірте пошту (зокрема папку «Спам»).";
+      }
+    }
 
-  div.innerHTML = `
-    <span class="letter">${letter}</span>
-    <span>${text}</span>
-  `;
+    async function logout() {
+      await sb.auth.signOut();
+    }
 
-  div.onclick = () => {
-    if (selected !== null) return;
+    async function loadTestsAndAccess(userEmail) {
+      const grid = document.getElementById("testsGrid");
+      const hint = document.getElementById("testsHint");
+      grid.innerHTML = "";
 
-    selected = letter;
+      const { data: testsData, error: testsError } = await sb
+        .from("tests")
+        .select("*")
+        .order("test_number", { ascending: true });
 
-    document.querySelectorAll(".option").forEach(el => {
-      el.classList.remove("selected");
-    });
+      if (testsError) {
+        hint.textContent = "Не вдалося завантажити тести: " + testsError.message;
+        return;
+      }
 
-    div.classList.add("selected");
-    check.disabled = false;
-  };
+      allTests = testsData || [];
 
-  options.appendChild(div);
-});
+      if (isAdmin) {
+        allowedTests = allTests;
+        populateTestSelects();
+      } else {
+        const { data: accessRows, error: accessError } = await sb
+          .from("student_access")
+          .select("*")
+          .eq("email", userEmail)
+          .eq("can_access", true);
 
-function checkAnswer() {
-  if (!selected) return;
+        if (accessError) {
+          hint.textContent = "Помилка перевірки доступу: " + accessError.message;
+          return;
+        }
 
-  const result = document.getElementById("result");
+        const rows = accessRows || [];
+        const hasAllAccess = rows.some(r => r.test_id === null);
+        const allowedIds = new Set(rows.map(r => r.test_id).filter(Boolean));
 
-  document.querySelectorAll(".option").forEach(el => {
-    el.style.pointerEvents = "none";
-  });
+        allowedTests = hasAllAccess
+          ? allTests
+          : allTests.filter(t => allowedIds.has(t.id));
+      }
 
-  check.disabled = true;
+      if (!allowedTests.length) {
+        hint.textContent = "Для вашої пошти ще не відкрито жодного тесту. Зверніться до викладача.";
+        return;
+      }
 
-  if (selected === "B") {
-    result.innerHTML = `
-      <strong style="color:#16834b">
-      ✓ Правильна відповідь!
-      </strong>
-      <br><br>
-      Клітини Сертолі формують гематотестикулярний
-      бар'єр завдяки щільним контактам між собою.
-      Він захищає статеві клітини від імунної системи.
-    `;
-  } else {
-    result.innerHTML = `
-      <strong style="color:#c0392b">
-      ✕ Неправильна відповідь.
-      </strong>
-      <br><br>
-      Правильна відповідь: <b>B. Клітини Сертолі.</b>
-      <br><br>
-      Вони формують гематотестикулярний бар'єр
-      завдяки щільним контактам між сусідніми клітинами.
-    `;
-  }
+      hint.textContent = `Доступно тестів: ${allowedTests.length}`;
 
-  result.style.display = "block";
-}
-</script>
+      allowedTests.forEach(t => {
+        const card = document.createElement("div");
+        card.className = "test-item";
+        card.innerHTML = `
+          <div>
+            <div class="test-num">Тест №${t.test_number}</div>
+            <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
+            <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
+          </div>
+          <button class="btn btn-sm" onclick="startTest('${t.id}')">Розпочати тест</button>
+        `;
+        grid.appendChild(card);
+      });
+    }
 
+    // Проходження тесту
+    async function startTest(testId) {
+      currentTest = allowedTests.find(t => t.id === testId);
+      if (!currentTest) return;
+
+      const { data: questions, error } = await sb
+        .from("questions")
+        .select("*")
+        .eq("test_id", testId)
+        .order("question_order", { ascending: true });
+
+      if (error || !questions || !questions.length) {
+        alert("У цьому тесті поки немає запитань.");
+        return;
+      }
+
+      currentQuestions = questions;
+      qIndex = 0;
+      score = 0;
+
+      document.getElementById("testsSection").classList.add("hidden");
+      document.getElementById("adminSection").classList.add("hidden");
+      document.getElementById("summarySection").classList.add("hidden");
+      document.getElementById("quizSection").classList.remove("hidden");
+
+      renderQuestion();
+    }
+
+    function renderQuestion() {
+      const q = currentQuestions[qIndex];
+      document.getElementById("quizTestLabel").textContent = `Тест №${currentTest.test_number}: ${currentTest.title}`;
+      document.getElementById("quizProgress").textContent = `Запитання ${qIndex + 1} з ${currentQuestions.length}`;
+      document.getElementById("questionText").textContent = q.question_text;
+
+      const expBox = document.getElementById("explanationBox");
+      expBox.classList.add("hidden");
+      expBox.textContent = "";
+
+      document.getElementById("nextQuestionBtn").classList.add("hidden");
+      document.getElementById("finishQuizBtn").classList.add("hidden");
+
+      const options = [
+        { letter: "A", text: q.option_a },
+        { letter: "B", text: q.option_b },
+        { letter: "C", text: q.option_c },
+        { letter: "D", text: q.option_d },
+        { letter: "E", text: q.option_e }
+      ];
+
+      const container = document.getElementById("optionsContainer");
+      container.innerHTML = "";
+
+      options.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.className = "option-btn";
+        btn.innerHTML = `<span class="option-letter">${opt.letter}.</span><span>${escapeHtml(opt.text)}</span>`;
+        btn.onclick = () => selectOption(opt.letter, q.correct_option, q.explanation, btn);
+        container.appendChild(btn);
+      });
+    }
+
+    function selectOption(chosen, correct, explanation, clickedBtn) {
+      const allBtns = document.querySelectorAll("#optionsContainer .option-btn");
+      allBtns.forEach(b => {
+        b.disabled = true;
+        const letter = b.querySelector(".option-letter").textContent.replace(".", "").trim();
+        if (letter === correct) {
+          b.classList.add("option-correct");
+        }
+      });
+
+      if (chosen === correct) {
+        score++;
+      } else {
+        clickedBtn.classList.add("option-wrong");
+      }
+
+      const expBox = document.getElementById("explanationBox");
+      expBox.innerHTML = `<strong>Правильна відповідь: ${correct}.</strong><br/>${escapeHtml(explanation || "Пояснення відсутнє.")}`;
+      expBox.classList.remove("hidden");
+
+      if (qIndex < currentQuestions.length - 1) {
+        document.getElementById("nextQuestionBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("finishQuizBtn").classList.remove("hidden");
+      }
+    }
+
+    function nextQuestion() {
+      qIndex++;
+      renderQuestion();
+    }
+
+    async function finishQuiz() {
+      const total = currentQuestions.length;
+      const pct = ((score / total) * 100).toFixed(2);
+
+      await sb.from("test_results").insert({
+        student_email: currentUser.email.toLowerCase(),
+        test_id: currentTest.id,
+        score,
+        total_questions: total,
+        percentage: parseFloat(pct)
+      });
+
+      document.getElementById("quizSection").classList.add("hidden");
+      document.getElementById("summarySection").classList.remove("hidden");
+      document.getElementById("summaryText").innerHTML =
+        `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.`;
+    }
+
+    function exitQuiz() {
+      document.getElementById("quizSection").classList.add("hidden");
+      document.getElementById("summarySection").classList.add("hidden");
+      document.getElementById("testsSection").classList.remove("hidden");
+    }
+
+    // Адмін-функції
+    function toggleAdminPanel() {
+      if (!isAdmin) return;
+      const sec = document.getElementById("adminSection");
+      sec.classList.toggle("hidden");
+      if (!sec.classList.contains("hidden")) {
+        populateTestSelects();
+        loadAccessList();
+      }
+    }
+
+    function switchAdminTab(tabId) {
+      ["tabAddTest", "tabAccess", "tabResults"].forEach(id => {
+        document.getElementById(id).classList.toggle("hidden", id !== tabId);
+      });
+      if (tabId === "tabAccess") loadAccessList();
+      if (tabId === "tabResults") loadAdminResults();
+    }
+
+    function populateTestSelects() {
+      const s1 = document.getElementById("targetTestSelect");
+      const s2 = document.getElementById("accessTestSelect");
+      if (!s1 || !s2) return;
+
+      s1.innerHTML = allTests.map(t =>
+        `<option value="${t.id}">№${t.test_number} — ${escapeHtml(t.title)}</option>`
+      ).join("");
+
+      s2.innerHTML = `<option value="">УСІ тести (повний доступ)</option>` + allTests.map(t =>
+        `<option value="${t.id}">№${t.test_number} — ${escapeHtml(t.title)}</option>`
+      ).join("");
+    }
+
+    async function createTest() {
+      const num = parseInt(document.getElementById("newTestNumber").value, 10);
+      const title = document.getElementById("newTestTitle").value.trim();
+      const desc = document.getElementById("newTestDesc").value.trim();
+      const status = document.getElementById("adminStatus");
+
+      if (!num || !title) {
+        status.textContent = "Вкажіть номер і назву тесту.";
+        return;
+      }
+
+      const { error } = await sb.from("tests").insert({
+        test_number: num,
+        title,
+        description: desc || null,
+        is_active: true
+      });
+
+      if (error) {
+        status.textContent = "Помилка створення тесту: " + error.message;
+        return;
+      }
+
+      status.textContent = `Тест №${num} «${title}» створено.`;
+      document.getElementById("newTestTitle").value = "";
+      document.getElementById("newTestDesc").value = "";
+      await loadTestsAndAccess(currentUser.email.toLowerCase());
+    }
+
+    async function importBulkQuestions() {
+      const testId = document.getElementById("targetTestSelect").value;
+      const raw = document.getElementById("bulkQuestionsInput").value.trim();
+      const status = document.getElementById("adminStatus");
+
+      if (!testId || !raw) {
+        status.textContent = "Оберіть тест і вставте блок запитань.";
+        return;
+      }
+
+      const blocks = raw.split(/\n\s*\n/);
+      const rows = [];
+
+      for (let i = 0; i < blocks.length; i++) {
+        const lines = blocks[i].split("\n").map(l => l.trim()).filter(Boolean);
+        const map = {};
+        for (const line of lines) {
+          if (/^П\s*:/i.test(line)) map.q = line.replace(/^П\s*:\s*/i, "");
+          else if (/^A\s*:/i.test(line)) map.a = line.replace(/^A\s*:\s*/i, "");
+          else if (/^B\s*:/i.test(line)) map.b = line.replace(/^B\s*:\s*/i, "");
+          else if (/^C\s*:/i.test(line)) map.c = line.replace(/^C\s*:\s*/i, "");
+          else if (/^D\s*:/i.test(line)) map.d = line.replace(/^D\s*:\s*/i, "");
+          else if (/^E\s*:/i.test(line)) map.e = line.replace(/^E\s*:\s*/i, "");
+          else if (/^Відповідь\s*:/i.test(line)) map.correct = line.replace(/^Відповідь\s*:\s*/i, "").trim().toUpperCase();
+          else if (/^Пояснення\s*:/i.test(line)) map.exp = line.replace(/^Пояснення\s*:\s*/i, "");
+        }
+
+        if (!map.q || !map.a || !map.b || !map.c || !map.d || !map.e || !["A","B","C","D","E"].includes(map.correct)) {
+          status.textContent = `Помилка у блоці №${i + 1}: перевірте наявність запитання, варіантів A–E та правильної відповіді A–E.`;
+          return;
+        }
+
+        rows.push({
+          test_id: testId,
+          question_order: i + 1,
+          question_text: map.q,
+          option_a: map.a,
+          option_b: map.b,
+          option_c: map.c,
+          option_d: map.d,
+          option_e: map.e,
+          correct_option: map.correct,
+          explanation: map.exp || ""
+        });
+      }
+
+      const { error } = await sb.from("questions").insert(rows);
+      if (error) {
+        status.textContent = "Помилка збереження питань: " + error.message;
+        return;
+      }
+
+      status.textContent = `Успішно додано запитань: ${rows.length}.`;
+      document.getElementById("bulkQuestionsInput").value = "";
+    }
+
+    async function grantStudentAccess() {
+      const email = document.getElementById("accessEmail").value.trim().toLowerCase();
+      const testId = document.getElementById("accessTestSelect").value || null;
+      const status = document.getElementById("accessStatus");
+
+      if (!email) {
+        status.textContent = "Введіть пошту учня.";
+        return;
+      }
+
+      const { error } = await sb.from("student_access").insert({
+        email,
+        test_id: testId,
+        can_access: true
+      });
+
+      if (error) {
+        status.textContent = "Помилка видачі доступу: " + error.message;
+        return;
+      }
+
+      status.textContent = `Доступ надано для ${email}.`;
+      document.getElementById("accessEmail").value = "";
+      await loadAccessList();
+    }
+
+    async function loadAccessList() {
+      const container = document.getElementById("accessListContainer");
+      const { data, error } = await sb
+        .from("student_access")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        container.innerHTML = `<div class="msg-status">Помилка: ${escapeHtml(error.message)}</div>`;
+        return;
+      }
+
+      if (!data || !data.length) {
+        container.innerHTML = `<p class="muted" style="margin-top:12px;">Список доступів порожній.</p>`;
+        return;
+      }
+
+      const testMap = Object.fromEntries(allTests.map(t => [t.id, `№${t.test_number} ${t.title}`]));
+      const rowsHtml = data.map(r => `
+        <tr>
+          <td>${escapeHtml(r.email)}</td>
+          <td>${r.test_id ? escapeHtml(testMap[r.test_id] || r.test_id) : "УСІ тести"}</td>
+          <td>${r.can_access ? "Активний" : "Вимкнено"}</td>
+          <td><button class="btn btn-sm btn-secondary" onclick="deleteAccess('${r.id}')">Видалити</button></td>
+        </tr>
+      `).join("");
+
+      container.innerHTML = `
+        <table>
+          <thead><tr><th>Пошта</th><th>Обсяг</th><th>Статус</th><th>Дія</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
+
+    async function deleteAccess(id) {
+      await sb.from("student_access").delete().eq("id", id);
+      await loadAccessList();
+    }
+
+    async function loadAdminResults() {
+      const container = document.getElementById("resultsTableContainer");
+      const { data, error } = await sb
+        .from("test_results")
+        .select("*")
+        .order("completed_at", { ascending: false })
+        .limit(100);
+
+      if (error) {
+        container.innerHTML = `<div class="msg-status">Помилка: ${escapeHtml(error.message)}</div>`;
+        return;
+      }
+
+      if (!data || !data.length) {
+        container.innerHTML = `<p class="muted" style="margin-top:12px;">Результатів поки немає.</p>`;
+        return;
+      }
+
+      const testMap = Object.fromEntries(allTests.map(t => [t.id, `№${t.test_number} ${t.title}`]));
+      const rowsHtml = data.map(r => `
+        <tr>
+          <td>${escapeHtml(r.student_email)}</td>
+          <td>${escapeHtml(testMap[r.test_id] || r.test_id)}</td>
+          <td>${r.score} / ${r.total_questions}</td>
+          <td>${r.percentage}%</td>
+          <td>${new Date(r.completed_at).toLocaleString("uk-UA")}</td>
+        </tr>
+      `).join("");
+
+      container.innerHTML = `
+        <table>
+          <thead><tr><th>Учень</th><th>Тест</th><th>Бали</th><th>Відсоток</th><th>Дата</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    initApp();
+  </script>
 </body>
 </html>
