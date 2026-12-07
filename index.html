@@ -558,48 +558,49 @@ E: Центросома
     async function syncProgressToCloud(testId, payload) {
       if (!currentUser?.email || !testId) return;
       const cleanEmail = currentUser.email.trim().toLowerCase();
-      try {
-        await sb
-          .from("test_progress")
-          .upsert(
-            {
-              email: cleanEmail,
-              test_id: testId,
-              progress_data: payload,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: "email,test_id" }
-          );
-      } catch (_e) {}
+      const { error } = await sb
+        .from("test_progress")
+        .upsert(
+          {
+            email: cleanEmail,
+            test_id: String(testId),
+            progress_data: payload,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "email,test_id" }
+        );
+      if (error) {
+        console.error("Помилка запису test_progress:", error.message);
+      }
     }
 
     async function loadProgressFromCloud(testId) {
       if (!currentUser?.email || !testId) return null;
       const cleanEmail = currentUser.email.trim().toLowerCase();
-      try {
-        const { data, error } = await sb
-          .from("test_progress")
-          .select("progress_data")
-          .eq("email", cleanEmail)
-          .eq("test_id", testId)
-          .maybeSingle();
-        if (error || !data || !data.progress_data) return null;
-        return data.progress_data;
-      } catch (_e) {
+      const { data, error } = await sb
+        .from("test_progress")
+        .select("progress_data")
+        .eq("email", cleanEmail)
+        .eq("test_id", String(testId))
+        .maybeSingle();
+      if (error) {
+        console.error("Помилка читання test_progress:", error.message);
         return null;
       }
+      return data?.progress_data || null;
     }
 
     async function clearProgressInCloud(testId) {
       if (!currentUser?.email || !testId) return;
       const cleanEmail = currentUser.email.trim().toLowerCase();
-      try {
-        await sb
-          .from("test_progress")
-          .delete()
-          .eq("email", cleanEmail)
-          .eq("test_id", testId);
-      } catch (_e) {}
+      const { error } = await sb
+        .from("test_progress")
+        .delete()
+        .eq("email", cleanEmail)
+        .eq("test_id", String(testId));
+      if (error) {
+        console.error("Помилка видалення test_progress:", error.message);
+      }
     }
 
     function saveQuizProgress() {
@@ -660,7 +661,7 @@ E: Центросома
         localStorage.setItem(SESSION_TOKEN_KEY, token);
       }
 
-      await sb
+      const { error } = await sb
         .from("active_sessions")
         .upsert(
           {
@@ -670,6 +671,14 @@ E: Центросома
           },
           { onConflict: "email" }
         );
+
+      if (error) {
+        console.error("Помилка запису active_sessions:", error.message);
+        const authStatus = document.getElementById("authStatus");
+        if (authStatus) {
+          authStatus.textContent = "Помилка сесії в базі: " + error.message;
+        }
+      }
     }
 
     async function verifyDeviceSession(email) {
