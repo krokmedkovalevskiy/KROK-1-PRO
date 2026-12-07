@@ -8,19 +8,60 @@
   <style>
     :root {
       --bg-dark: #061024;
+      --bg-gradient-top: #0f2552;
       --bg-card: #0c1d3d;
       --bg-card-hover: #132954;
       --bg-input: #08152e;
+      --header-bg: linear-gradient(135deg, #0b1b3a 0%, #071226 100%);
       --accent: #2563eb;
       --accent-hover: #1d4ed8;
       --accent-soft: rgba(37, 99, 235, 0.16);
       --border: #1e3a6e;
       --text-main: #f8fafc;
       --text-muted: #94a3b8;
+      --text-heading: #ffffff;
+      --badge-text: #cbd5e1;
+      --option-letter: #93c5fd;
+      --status-text: #93c5fd;
+      --q-num-current-ring: #ffffff;
+      --exp-bg: rgba(15, 37, 82, 0.7);
+      --exp-text: #e2e8f0;
       --success: #16a34a;
       --success-bg: rgba(22, 163, 74, 0.15);
+      --q-correct-text: #86efac;
       --danger: #dc2626;
       --danger-bg: rgba(220, 38, 38, 0.15);
+      --q-wrong-text: #fca5a5;
+      --alert-text: #fecaca;
+    }
+
+    body.light-theme {
+      --bg-dark: #eef3fb;
+      --bg-gradient-top: #dbeafe;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f1f5f9;
+      --bg-input: #f8fafc;
+      --header-bg: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --border: #cbd5e1;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-heading: #0f172a;
+      --badge-text: #1e293b;
+      --option-letter: #1d4ed8;
+      --status-text: #1d4ed8;
+      --q-num-current-ring: #0f172a;
+      --exp-bg: #eff6ff;
+      --exp-text: #1e293b;
+      --success: #15803d;
+      --success-bg: rgba(22, 163, 74, 0.14);
+      --q-correct-text: #14532d;
+      --danger: #dc2626;
+      --danger-bg: rgba(220, 38, 38, 0.12);
+      --q-wrong-text: #7f1d1d;
+      --alert-text: #7f1d1d;
     }
 
     * {
@@ -31,10 +72,11 @@
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at top, #0f2552 0%, var(--bg-dark) 60%);
+      background: radial-gradient(circle at top, var(--bg-gradient-top) 0%, var(--bg-dark) 60%);
       color: var(--text-main);
       min-height: 100vh;
       line-height: 1.5;
+      transition: background 0.25s ease, color 0.2s ease;
     }
 
     .container {
@@ -44,7 +86,7 @@
     }
 
     .header {
-      background: linear-gradient(135deg, #0b1b3a 0%, #071226 100%);
+      background: var(--header-bg);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 22px 24px;
@@ -54,22 +96,22 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
     }
 
     .brand-main {
       font-size: clamp(24px, 4vw, 34px);
       font-weight: 800;
       letter-spacing: 0.04em;
-      color: #ffffff;
+      color: var(--text-heading);
       line-height: 1.1;
     }
 
     .brand-sub {
       font-size: clamp(14px, 2vw, 17px);
       font-weight: 500;
-      color: #ffffff;
-      opacity: 0.92;
+      color: var(--text-heading);
+      opacity: 0.9;
       margin-top: 4px;
       letter-spacing: 0.02em;
     }
@@ -84,7 +126,7 @@
     .badge {
       background: var(--accent-soft);
       border: 1px solid var(--border);
-      color: #cbd5e1;
+      color: var(--badge-text);
       padding: 6px 12px;
       border-radius: 999px;
       font-size: 13px;
@@ -96,14 +138,14 @@
       border-radius: 16px;
       padding: 22px;
       margin-bottom: 20px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
     }
 
     .card-title {
       font-size: 19px;
       font-weight: 700;
       margin-bottom: 12px;
-      color: #ffffff;
+      color: var(--text-heading);
     }
 
     .muted {
@@ -120,7 +162,7 @@
       padding: 11px 14px;
       font-size: 15px;
       outline: none;
-      transition: border-color 0.2s;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
     }
 
     input:focus, select:focus, textarea:focus {
@@ -170,16 +212,18 @@
     }
 
     .btn-secondary {
-      background: #162b57;
+      background: var(--bg-input);
+      color: var(--text-main);
       border: 1px solid var(--border);
     }
 
     .btn-secondary:hover {
-      background: #1e3a73;
+      background: var(--bg-card-hover);
     }
 
     .btn-success {
       background: var(--success);
+      color: #ffffff;
     }
 
     .btn-success:hover {
@@ -219,8 +263,18 @@
       font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: #60a5fa;
+      color: var(--status-text);
       font-weight: 700;
+    }
+
+    /* Захист від виділення й копіювання під час проходження тесту */
+    .protected-quiz,
+    .protected-quiz * {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
     }
 
     .question-nav-wrap {
@@ -264,17 +318,17 @@
     .q-num-correct {
       background: var(--success-bg);
       border-color: var(--success);
-      color: #86efac;
+      color: var(--q-correct-text);
     }
 
     .q-num-wrong {
       background: var(--danger-bg);
       border-color: var(--danger);
-      color: #fca5a5;
+      color: var(--q-wrong-text);
     }
 
     .q-num-current {
-      box-shadow: 0 0 0 2px #ffffff;
+      box-shadow: 0 0 0 2px var(--q-num-current-ring);
     }
 
     .option-btn {
@@ -306,7 +360,7 @@
     .option-letter {
       font-weight: 700;
       min-width: 24px;
-      color: #93c5fd;
+      color: var(--option-letter);
     }
 
     .option-correct {
@@ -320,13 +374,13 @@
     }
 
     .explanation-box {
-      background: rgba(15, 37, 82, 0.7);
+      background: var(--exp-bg);
       border-left: 4px solid #3b82f6;
       border-radius: 10px;
       padding: 14px 16px;
       margin-top: 14px;
       font-size: 14px;
-      color: #e2e8f0;
+      color: var(--exp-text);
     }
 
     .row-2 {
@@ -345,13 +399,13 @@
     .msg-status {
       margin-top: 10px;
       font-size: 14px;
-      color: #93c5fd;
+      color: var(--status-text);
     }
 
     .db-alert {
       background: var(--danger-bg);
       border: 1px solid var(--danger);
-      color: #fecaca;
+      color: var(--alert-text);
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 16px;
@@ -388,10 +442,13 @@
         <div class="brand-main">KROK-1 PRO</div>
         <div class="brand-sub">med_kovalevskiy_</div>
       </div>
-      <div id="userBar" class="user-bar hidden">
-        <span id="userEmailBadge" class="badge"></span>
-        <button id="btnAdminToggle" class="btn btn-secondary btn-sm hidden" onclick="toggleAdminPanel()">Адмін-панель</button>
-        <button class="btn btn-secondary btn-sm" onclick="logout()">Вийти</button>
+      <div class="user-bar">
+        <button id="themeToggleBtn" type="button" class="btn btn-secondary btn-sm" onclick="toggleTheme()">Світла тема</button>
+        <div id="userBar" class="user-bar hidden">
+          <span id="userEmailBadge" class="badge"></span>
+          <button id="btnAdminToggle" class="btn btn-secondary btn-sm hidden" onclick="toggleAdminPanel()">Адмін-панель</button>
+          <button class="btn btn-secondary btn-sm" onclick="logout()">Вийти</button>
+        </div>
       </div>
     </header>
 
@@ -524,13 +581,16 @@ E: Центросома
       <div id="testsGrid" class="tests-grid"></div>
     </section>
 
-    <section id="quizSection" class="card hidden">
+    <section id="quizSection" class="card protected-quiz hidden">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
         <div>
           <div id="quizTestLabel" class="test-num"></div>
           <div id="quizProgress" class="muted"></div>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">Зберегти і вийти до списку</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="quizThemeBtn" type="button" class="btn btn-secondary btn-sm" onclick="toggleTheme()">Світла тема</button>
+          <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">Зберегти і вийти до списку</button>
+        </div>
       </div>
 
       <div class="question-nav-wrap">
@@ -561,6 +621,7 @@ E: Центросома
     const ADMIN_EMAIL = "vitalijkovalevskij33@gmail.com";
     const SESSION_TOKEN_PREFIX = "krok_active_session_token_";
     const QUIZ_PROGRESS_PREFIX = "krok_quiz_progress_";
+    const THEME_STORAGE_KEY = "krok_theme_mode";
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -578,6 +639,72 @@ E: Центросома
     let visibilityCheckTimer = null;
     let isForcingLogout = false;
     let boundEmail = null;
+
+    function applyTheme(mode) {
+      const isLight = mode === "light";
+      document.body.classList.toggle("light-theme", isLight);
+      const label = isLight ? "Темна тема" : "Світла тема";
+      const headerBtn = document.getElementById("themeToggleBtn");
+      const quizBtn = document.getElementById("quizThemeBtn");
+      if (headerBtn) headerBtn.textContent = label;
+      if (quizBtn) quizBtn.textContent = label;
+    }
+
+    function initTheme() {
+      let savedMode = "dark";
+      try {
+        savedMode = localStorage.getItem(THEME_STORAGE_KEY) || "dark";
+      } catch (_e) {}
+      applyTheme(savedMode);
+    }
+
+    function toggleTheme() {
+      const nextMode = document.body.classList.contains("light-theme") ? "dark" : "light";
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, nextMode);
+      } catch (_e) {}
+      applyTheme(nextMode);
+    }
+
+    function isInsideProtectedQuiz(target) {
+      const quizEl = document.getElementById("quizSection");
+      if (!quizEl || quizEl.classList.contains("hidden")) return false;
+      return Boolean(target && target.closest && target.closest("#quizSection"));
+    }
+
+    function setupQuizCopyProtection() {
+      document.addEventListener("contextmenu", e => {
+        if (isInsideProtectedQuiz(e.target)) {
+          e.preventDefault();
+        }
+      });
+
+      document.addEventListener("copy", e => {
+        if (isInsideProtectedQuiz(e.target)) {
+          e.preventDefault();
+        }
+      });
+
+      document.addEventListener("cut", e => {
+        if (isInsideProtectedQuiz(e.target)) {
+          e.preventDefault();
+        }
+      });
+
+      document.addEventListener("selectstart", e => {
+        if (isInsideProtectedQuiz(e.target)) {
+          e.preventDefault();
+        }
+      });
+
+      document.addEventListener("keydown", e => {
+        if (!isInsideProtectedQuiz(e.target)) return;
+        const key = String(e.key || "").toLowerCase();
+        if ((e.ctrlKey || e.metaKey) && ["c", "x", "a", "u", "s", "p"].includes(key)) {
+          e.preventDefault();
+        }
+      });
+    }
 
     function normEmail(email) {
       return String(email || "").trim().toLowerCase();
@@ -898,6 +1025,8 @@ E: Центросома
     }
 
     async function initApp() {
+      initTheme();
+      setupQuizCopyProtection();
       document.addEventListener("visibilitychange", handleVisibilityChange);
 
       const hasRecoveryHash = window.location.hash && window.location.hash.includes("type=recovery");
