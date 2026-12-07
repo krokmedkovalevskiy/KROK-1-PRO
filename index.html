@@ -469,6 +469,7 @@ E: Центросома
     const SUPABASE_URL = "https://kfeqvkkdoajqktjydotv.supabase.co";
     const SUPABASE_KEY = "sb_publishable_pVBwWMvTdJGkvQFYhh-EJA_oSyj393P";
     const ADMIN_EMAIL = "vitalijkovalevskij33@gmail.com";
+    const SESSION_TOKEN_KEY = "krok_active_session_token";
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -480,13 +481,76 @@ E: Центросома
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
+    let sessionWatchInterval = null;
+    let isForcingLogout = false;
+
+    async function registerDeviceSession(email) {
+      if (!email) return;
+      const cleanEmail = email.trim().toLowerCase();
+      const token = crypto.randomUUID();
+      localStorage.setItem(SESSION_TOKEN_KEY, token);
+
+      await sb
+        .from("active_sessions")
+        .upsert(
+          {
+            email: cleanEmail,
+            session_token: token,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "email" }
+        );
+    }
+
+    async function verifyDeviceSession(email) {
+      if (!email || isForcingLogout) return true;
+      const cleanEmail = email.trim().toLowerCase();
+      const localToken = localStorage.getItem(SESSION_TOKEN_KEY);
+
+      if (!localToken) {
+        await registerDeviceSession(cleanEmail);
+        return true;
+      }
+
+      const { data, error } = await sb
+        .from("active_sessions")
+        .select("session_token")
+        .eq("email", cleanEmail)
+        .maybeSingle();
+
+      if (error || !data || !data.session_token) return true;
+
+      if (data.session_token !== localToken) {
+        isForcingLogout = true;
+        if (sessionWatchInterval) {
+          clearInterval(sessionWatchInterval);
+          sessionWatchInterval = null;
+        }
+        localStorage.removeItem(SESSION_TOKEN_KEY);
+        await sb.auth.signOut();
+        alert("У цей акаунт увійшли з іншого пристрою. Поточну сесію завершено.");
+        location.reload();
+        return false;
+      }
+
+      return true;
+    }
+
+    function startSessionWatcher(email) {
+      if (sessionWatchInterval) {
+        clearInterval(sessionWatchInterval);
+      }
+      sessionWatchInterval = setInterval(() => {
+        verifyDeviceSession(email);
+      }, 25000);
+    }
 
     async function initApp() {
       const { data: { session } } = await sb.auth.getSession();
-      handleAuthChange(session?.user || null);
+      await handleAuthChange(session?.user || null);
 
-      sb.auth.onAuthStateChange((_event, session) => {
-        handleAuthChange(session?.user || null);
+      sb.auth.onAuthStateChange(async (_event, session) => {
+        await handleAuthChange(session?.user || null);
       });
     }
 
@@ -498,6 +562,10 @@ E: Центросома
       const adminBtn = document.getElementById("btnAdminToggle");
 
       if (!user) {
+        if (sessionWatchInterval) {
+          clearInterval(sessionWatchInterval);
+          sessionWatchInterval = null;
+        }
         authSection.classList.remove("hidden");
         userBar.classList.add("hidden");
         testsSection.classList.add("hidden");
@@ -522,6 +590,10 @@ E: Центросома
         document.getElementById("adminSection").classList.add("hidden");
       }
 
+      const sessionOk = await verifyDeviceSession(email);
+      if (!sessionOk) return;
+      startSessionWatcher(email);
+
       await loadTestsAndAccess(email);
     }
 
@@ -534,10 +606,12 @@ E: Центросома
         return;
       }
       statusEl.textContent = "Входимо...";
-      const { error } = await sb.auth.signInWithPassword({ email, password });
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
         statusEl.textContent = "Помилка входу: " + error.message;
+        return;
       }
+      await registerDeviceSession(data?.user?.email || email);
     }
 
     async function signUpWithPassword() {
@@ -558,6 +632,11 @@ E: Центросома
     }
 
     async function logout() {
+      if (sessionWatchInterval) {
+        clearInterval(sessionWatchInterval);
+        sessionWatchInterval = null;
+      }
+      localStorage.removeItem(SESSION_TOKEN_KEY);
       await sb.auth.signOut();
     }
 
@@ -625,6 +704,9 @@ E: Центросома
     }
 
     async function startTest(testId) {
+      const sessionOk = await verifyDeviceSession(currentUser?.email);
+      if (!sessionOk) return;
+
       currentTest = allowedTests.find(t => t.id === testId);
       if (!currentTest) return;
 
@@ -717,6 +799,9 @@ E: Центросома
     }
 
     async function finishQuiz() {
+      const sessionOk = await verifyDeviceSession(currentUser?.email);
+      if (!sessionOk) return;
+
       const total = currentQuestions.length;
       const pct = ((score / total) * 100).toFixed(2);
 
