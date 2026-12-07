@@ -555,6 +555,7 @@ E: Центросома
     let score = 0;
     let answersMap = {};
     let sessionWatchInterval = null;
+    let visibilityCheckTimer = null;
     let isForcingLogout = false;
     let boundEmail = null;
 
@@ -690,7 +691,9 @@ E: Центросома
       const cleanEmail = normEmail(email);
       if (!cleanEmail) return;
       const token = crypto.randomUUID();
-      localStorage.setItem(tokenKey(cleanEmail), token);
+      try {
+        localStorage.setItem(tokenKey(cleanEmail), token);
+      } catch (_e) {}
 
       const { error } = await sb
         .from("active_sessions")
@@ -713,9 +716,13 @@ E: Центросома
     async function verifyDeviceSession(email) {
       const cleanEmail = normEmail(email);
       if (!cleanEmail || isForcingLogout) return true;
-      if (boundEmail && boundEmail !== cleanEmail) return true;
+      if (document.visibilityState === "hidden") return true;
 
-      const localToken = localStorage.getItem(tokenKey(cleanEmail));
+      let localToken = null;
+      try {
+        localToken = localStorage.getItem(tokenKey(cleanEmail));
+      } catch (_e) {}
+
       if (!localToken) {
         await registerDeviceSession(cleanEmail);
         return true;
@@ -728,7 +735,6 @@ E: Центросома
         .maybeSingle();
 
       if (error) {
-        showDbAlert("Помилка перевірки сесії (active_sessions): " + error.message);
         return true;
       }
 
@@ -743,7 +749,13 @@ E: Центросома
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
         }
-        localStorage.removeItem(tokenKey(cleanEmail));
+        if (visibilityCheckTimer) {
+          clearTimeout(visibilityCheckTimer);
+          visibilityCheckTimer = null;
+        }
+        try {
+          localStorage.removeItem(tokenKey(cleanEmail));
+        } catch (_e) {}
         clearAllSavedQuizProgressForUser(cleanEmail);
         await sb.auth.signOut();
         alert(`У цей акаунт (${cleanEmail}) увійшли з іншого пристрою. Поточну сесію завершено.`);
@@ -760,16 +772,35 @@ E: Центросома
         clearInterval(sessionWatchInterval);
       }
       sessionWatchInterval = setInterval(() => {
-        verifyDeviceSession(cleanEmail);
+        if (document.visibilityState === "visible") {
+          verifyDeviceSession(cleanEmail);
+        }
       }, 10000);
     }
 
+    function handleVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      const cleanEmail = normEmail(currentUser?.email || boundEmail);
+      if (!cleanEmail || isForcingLogout) return;
+
+      if (visibilityCheckTimer) {
+        clearTimeout(visibilityCheckTimer);
+      }
+      visibilityCheckTimer = setTimeout(() => {
+        if (document.visibilityState === "visible" && !isForcingLogout) {
+          verifyDeviceSession(cleanEmail);
+        }
+      }, 800);
+    }
+
     async function initApp() {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+
       const { data: { session } } = await sb.auth.getSession();
       await handleAuthChange(session?.user || null, { freshLogin: false });
 
       sb.auth.onAuthStateChange(async (event, session) => {
-        if (event === "INITIAL_SESSION") return;
+        if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
         const freshLogin = event === "SIGNED_IN";
         await handleAuthChange(session?.user || null, { freshLogin });
       });
@@ -812,10 +843,16 @@ E: Центросома
         document.getElementById("adminSection").classList.add("hidden");
       }
 
-      const switchedAccount = boundEmail !== email;
+      const hadBoundEmail = Boolean(boundEmail);
+      const switchedAccount = hadBoundEmail && boundEmail !== email;
       boundEmail = email;
 
-      if (opts.freshLogin || switchedAccount) {
+      let existingLocalToken = null;
+      try {
+        existingLocalToken = localStorage.getItem(tokenKey(email));
+      } catch (_e) {}
+
+      if (opts.freshLogin || switchedAccount || !existingLocalToken) {
         await registerDeviceSession(email);
       } else {
         const ok = await verifyDeviceSession(email);
@@ -871,8 +908,14 @@ E: Центросома
         clearInterval(sessionWatchInterval);
         sessionWatchInterval = null;
       }
+      if (visibilityCheckTimer) {
+        clearTimeout(visibilityCheckTimer);
+        visibilityCheckTimer = null;
+      }
       if (cleanEmail) {
-        localStorage.removeItem(tokenKey(cleanEmail));
+        try {
+          localStorage.removeItem(tokenKey(cleanEmail));
+        } catch (_e) {}
       }
       boundEmail = null;
       await sb.auth.signOut();
