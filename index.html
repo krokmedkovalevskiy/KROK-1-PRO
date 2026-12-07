@@ -445,7 +445,7 @@ E: Центросома
           <div id="quizTestLabel" class="test-num"></div>
           <div id="quizProgress" class="muted"></div>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">До списку тестів</button>
+        <button class="btn btn-secondary btn-sm" onclick="exitQuiz()">Зберегти і вийти до списку</button>
       </div>
 
       <div id="questionText" style="font-size: 17px; font-weight: 600; margin-bottom: 16px;"></div>
@@ -470,6 +470,7 @@ E: Центросома
     const SUPABASE_KEY = "sb_publishable_pVBwWMvTdJGkvQFYhh-EJA_oSyj393P";
     const ADMIN_EMAIL = "vitalijkovalevskij33@gmail.com";
     const SESSION_TOKEN_KEY = "krok_active_session_token";
+    const QUIZ_PROGRESS_PREFIX = "krok_quiz_progress_";
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -481,8 +482,60 @@ E: Центросома
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
+    let answeredCurrent = false;
     let sessionWatchInterval = null;
     let isForcingLogout = false;
+
+    function getProgressKey(testId) {
+      const email = (currentUser?.email || "guest").trim().toLowerCase();
+      return `${QUIZ_PROGRESS_PREFIX}${email}_${testId}`;
+    }
+
+    function saveQuizProgress() {
+      if (!currentTest || !currentQuestions.length) return;
+      const payload = {
+        qIndex,
+        score,
+        answeredCurrent,
+        totalQuestions: currentQuestions.length,
+        updatedAt: Date.now()
+      };
+      try {
+        localStorage.setItem(getProgressKey(currentTest.id), JSON.stringify(payload));
+      } catch (_e) {}
+    }
+
+    function loadQuizProgress(testId) {
+      try {
+        const raw = localStorage.getItem(getProgressKey(testId));
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function clearQuizProgress(testId) {
+      if (!testId) return;
+      try {
+        localStorage.removeItem(getProgressKey(testId));
+      } catch (_e) {}
+    }
+
+    function clearAllSavedQuizProgressForUser() {
+      try {
+        const email = (currentUser?.email || "").trim().toLowerCase();
+        const prefix = email ? `${QUIZ_PROGRESS_PREFIX}${email}_` : QUIZ_PROGRESS_PREFIX;
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(prefix)) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+      } catch (_e) {}
+    }
 
     async function registerDeviceSession(email) {
       if (!email) return;
@@ -527,6 +580,7 @@ E: Центросома
           sessionWatchInterval = null;
         }
         localStorage.removeItem(SESSION_TOKEN_KEY);
+        clearAllSavedQuizProgressForUser();
         await sb.auth.signOut();
         alert("У цей акаунт увійшли з іншого пристрою. Поточну сесію завершено.");
         location.reload();
@@ -632,6 +686,9 @@ E: Центросома
     }
 
     async function logout() {
+      if (currentTest && (qIndex > 0 || answeredCurrent)) {
+        saveQuizProgress();
+      }
       if (sessionWatchInterval) {
         clearInterval(sessionWatchInterval);
         sessionWatchInterval = null;
@@ -689,6 +746,8 @@ E: Центросома
       hint.textContent = `Доступно тестів: ${allowedTests.length}`;
 
       allowedTests.forEach(t => {
+        const saved = loadQuizProgress(t.id);
+        const hasSaved = saved && saved.totalQuestions && (saved.qIndex > 0 || saved.score > 0);
         const card = document.createElement("div");
         card.className = "test-item";
         card.innerHTML = `
@@ -696,8 +755,9 @@ E: Центросома
             <div class="test-num">Тест №${t.test_number}</div>
             <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
             <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
+            ${hasSaved ? `<div class="msg-status" style="margin-top:8px;">Збережено прогрес: питання ${Math.min(saved.qIndex + 1, saved.totalQuestions)} з ${saved.totalQuestions}</div>` : ""}
           </div>
-          <button class="btn btn-sm" onclick="startTest('${t.id}')">Розпочати тест</button>
+          <button class="btn btn-sm" onclick="startTest('${t.id}')">${hasSaved ? "Продовжити тест" : "Розпочати тест"}</button>
         `;
         grid.appendChild(card);
       });
@@ -724,6 +784,26 @@ E: Центросома
       currentQuestions = questions;
       qIndex = 0;
       score = 0;
+      answeredCurrent = false;
+
+      const saved = loadQuizProgress(testId);
+      if (
+        saved &&
+        saved.totalQuestions === questions.length &&
+        typeof saved.qIndex === "number" &&
+        saved.qIndex > 0 &&
+        saved.qIndex < questions.length
+      ) {
+        const resume = confirm(
+          `У вас збережено прогрес у цьому тесті (зупинились на питанні ${saved.qIndex + 1} з ${questions.length}). Продовжити з того місця?`
+        );
+        if (resume) {
+          qIndex = saved.qIndex;
+          score = Number(saved.score) || 0;
+        } else {
+          clearQuizProgress(testId);
+        }
+      }
 
       document.getElementById("testsSection").classList.add("hidden");
       document.getElementById("adminSection").classList.add("hidden");
@@ -734,6 +814,7 @@ E: Центросома
     }
 
     function renderQuestion() {
+      answeredCurrent = false;
       const q = currentQuestions[qIndex];
       document.getElementById("quizTestLabel").textContent = `Тест №${currentTest.test_number}: ${currentTest.title}`;
       document.getElementById("quizProgress").textContent = `Запитання ${qIndex + 1} з ${currentQuestions.length}`;
@@ -767,6 +848,9 @@ E: Центросома
     }
 
     function selectOption(chosen, correct, explanation, clickedBtn) {
+      if (answeredCurrent) return;
+      answeredCurrent = true;
+
       const allBtns = document.querySelectorAll("#optionsContainer .option-btn");
       allBtns.forEach(b => {
         b.disabled = true;
@@ -791,10 +875,14 @@ E: Центросома
       } else {
         document.getElementById("finishQuizBtn").classList.remove("hidden");
       }
+
+      saveQuizProgress();
     }
 
     function nextQuestion() {
       qIndex++;
+      answeredCurrent = false;
+      saveQuizProgress();
       renderQuestion();
     }
 
@@ -813,16 +901,26 @@ E: Центросома
         percentage: parseFloat(pct)
       });
 
+      clearQuizProgress(currentTest.id);
+      currentTest = null;
+
       document.getElementById("quizSection").classList.add("hidden");
       document.getElementById("summarySection").classList.remove("hidden");
       document.getElementById("summaryText").innerHTML =
         `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.`;
     }
 
-    function exitQuiz() {
+    async function exitQuiz() {
+      if (currentTest && (qIndex > 0 || answeredCurrent)) {
+        saveQuizProgress();
+      }
+      currentTest = null;
       document.getElementById("quizSection").classList.add("hidden");
       document.getElementById("summarySection").classList.add("hidden");
       document.getElementById("testsSection").classList.remove("hidden");
+      if (currentUser?.email) {
+        await loadTestsAndAccess(currentUser.email.toLowerCase());
+      }
     }
 
     function toggleAdminPanel() {
