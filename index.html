@@ -541,9 +541,10 @@ E: Центросома
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
-    let answersMap = {}; // { [index]: { chosen: "A", isCorrect: true/false } }
+    let answersMap = {};
     let sessionWatchInterval = null;
     let isForcingLogout = false;
+    let initializedForUserEmail = null;
 
     function getProgressKey(testId) {
       const email = (currentUser?.email || "guest").trim().toLowerCase();
@@ -552,6 +553,53 @@ E: Центросома
 
     function recalculateScoreFromAnswers() {
       score = Object.values(answersMap).filter(item => item && item.isCorrect).length;
+    }
+
+    async function syncProgressToCloud(testId, payload) {
+      if (!currentUser?.email || !testId) return;
+      const cleanEmail = currentUser.email.trim().toLowerCase();
+      try {
+        await sb
+          .from("test_progress")
+          .upsert(
+            {
+              email: cleanEmail,
+              test_id: testId,
+              progress_data: payload,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: "email,test_id" }
+          );
+      } catch (_e) {}
+    }
+
+    async function loadProgressFromCloud(testId) {
+      if (!currentUser?.email || !testId) return null;
+      const cleanEmail = currentUser.email.trim().toLowerCase();
+      try {
+        const { data, error } = await sb
+          .from("test_progress")
+          .select("progress_data")
+          .eq("email", cleanEmail)
+          .eq("test_id", testId)
+          .maybeSingle();
+        if (error || !data || !data.progress_data) return null;
+        return data.progress_data;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    async function clearProgressInCloud(testId) {
+      if (!currentUser?.email || !testId) return;
+      const cleanEmail = currentUser.email.trim().toLowerCase();
+      try {
+        await sb
+          .from("test_progress")
+          .delete()
+          .eq("email", cleanEmail)
+          .eq("test_id", testId);
+      } catch (_e) {}
     }
 
     function saveQuizProgress() {
@@ -567,9 +615,10 @@ E: Центросома
       try {
         localStorage.setItem(getProgressKey(currentTest.id), JSON.stringify(payload));
       } catch (_e) {}
+      syncProgressToCloud(currentTest.id, payload);
     }
 
-    function loadQuizProgress(testId) {
+    function loadLocalQuizProgress(testId) {
       try {
         const raw = localStorage.getItem(getProgressKey(testId));
         if (!raw) return null;
@@ -584,6 +633,7 @@ E: Центросома
       try {
         localStorage.removeItem(getProgressKey(testId));
       } catch (_e) {}
+      clearProgressInCloud(testId);
     }
 
     function clearAllSavedQuizProgressForUser() {
@@ -601,11 +651,14 @@ E: Центросома
       } catch (_e) {}
     }
 
-    async function registerDeviceSession(email) {
+    async function registerDeviceSession(email, forceNewToken = true) {
       if (!email) return;
       const cleanEmail = email.trim().toLowerCase();
-      const token = crypto.randomUUID();
-      localStorage.setItem(SESSION_TOKEN_KEY, token);
+      let token = localStorage.getItem(SESSION_TOKEN_KEY);
+      if (forceNewToken || !token) {
+        token = crypto.randomUUID();
+        localStorage.setItem(SESSION_TOKEN_KEY, token);
+      }
 
       await sb
         .from("active_sessions")
@@ -625,7 +678,7 @@ E: Центросома
       const localToken = localStorage.getItem(SESSION_TOKEN_KEY);
 
       if (!localToken) {
-        await registerDeviceSession(cleanEmail);
+        await registerDeviceSession(cleanEmail, true);
         return true;
       }
 
@@ -660,19 +713,20 @@ E: Центросома
       }
       sessionWatchInterval = setInterval(() => {
         verifyDeviceSession(email);
-      }, 25000);
+      }, 15000);
     }
 
     async function initApp() {
       const { data: { session } } = await sb.auth.getSession();
-      await handleAuthChange(session?.user || null);
+      await handleAuthChange(session?.user || null, { freshVisit: true });
 
-      sb.auth.onAuthStateChange(async (_event, session) => {
-        await handleAuthChange(session?.user || null);
+      sb.auth.onAuthStateChange(async (event, session) => {
+        const isSignIn = event === "SIGNED_IN";
+        await handleAuthChange(session?.user || null, { freshVisit: isSignIn });
       });
     }
 
-    async function handleAuthChange(user) {
+    async function handleAuthChange(user, opts = {}) {
       currentUser = user;
       const authSection = document.getElementById("authSection");
       const userBar = document.getElementById("userBar");
@@ -680,6 +734,7 @@ E: Центросома
       const adminBtn = document.getElementById("btnAdminToggle");
 
       if (!user) {
+        initializedForUserEmail = null;
         if (sessionWatchInterval) {
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
@@ -708,10 +763,15 @@ E: Центросома
         document.getElementById("adminSection").classList.add("hidden");
       }
 
-      const sessionOk = await verifyDeviceSession(email);
-      if (!sessionOk) return;
-      startSessionWatcher(email);
+      if (opts.freshVisit || initializedForUserEmail !== email) {
+        initializedForUserEmail = email;
+        await registerDeviceSession(email, true);
+      } else {
+        const sessionOk = await verifyDeviceSession(email);
+        if (!sessionOk) return;
+      }
 
+      startSessionWatcher(email);
       await loadTestsAndAccess(email);
     }
 
@@ -729,7 +789,7 @@ E: Центросома
         statusEl.textContent = "Помилка входу: " + error.message;
         return;
       }
-      await registerDeviceSession(data?.user?.email || email);
+      await registerDeviceSession(data?.user?.email || email, true);
     }
 
     async function signUpWithPassword() {
@@ -809,8 +869,29 @@ E: Центросома
 
       hint.textContent = `Доступно тестів: ${allowedTests.length}`;
 
+      let cloudProgressByTest = {};
+      try {
+        const { data: pRows } = await sb
+          .from("test_progress")
+          .select("test_id, progress_data")
+          .eq("email", userEmail);
+        if (Array.isArray(pRows)) {
+          pRows.forEach(r => {
+            if (r.test_id && r.progress_data) {
+              cloudProgressByTest[r.test_id] = r.progress_data;
+            }
+          });
+        }
+      } catch (_e) {}
+
       allowedTests.forEach(t => {
-        const saved = loadQuizProgress(t.id);
+        const localSaved = loadLocalQuizProgress(t.id);
+        const cloudSaved = cloudProgressByTest[t.id] || null;
+        let saved = localSaved;
+        if (cloudSaved && (!localSaved || (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0))) {
+          saved = cloudSaved;
+        }
+
         const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
         const hasSaved = saved && saved.totalQuestions && answeredCount > 0;
         const card = document.createElement("div");
@@ -851,7 +932,13 @@ E: Центросома
       score = 0;
       answersMap = {};
 
-      const saved = loadQuizProgress(testId);
+      const localSaved = loadLocalQuizProgress(testId);
+      const cloudSaved = await loadProgressFromCloud(testId);
+      let saved = localSaved;
+      if (cloudSaved && (!localSaved || (cloudSaved.updatedAt || 0) >= (localSaved.updatedAt || 0))) {
+        saved = cloudSaved;
+      }
+
       const savedAnswersCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
       if (saved && saved.totalQuestions === questions.length && savedAnswersCount > 0) {
         const resume = confirm(
