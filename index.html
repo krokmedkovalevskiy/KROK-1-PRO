@@ -312,6 +312,26 @@
       color: var(--q-wrong-text);
     }
 
+    .progress-bar-track {
+      width: 100%;
+      height: 7px;
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .progress-bar-fill-good {
+      background: var(--success);
+    }
+
     .protected-quiz,
     .protected-quiz * {
       -webkit-user-select: none;
@@ -1497,6 +1517,29 @@ E: Центросома
       await sb.auth.signOut();
     }
 
+    function buildBestResultsMap(rows) {
+      const bestMap = {};
+      (rows || []).forEach(r => {
+        if (!r || !r.test_id) return;
+        const key = String(r.test_id);
+        const pct = Number(r.percentage ?? ((Number(r.score || 0) / Math.max(1, Number(r.total_questions || 1))) * 100));
+        const sc = Number(r.score || 0);
+        const tot = Number(r.total_questions || 0);
+        const prev = bestMap[key];
+        if (!prev) {
+          bestMap[key] = { score: sc, total: tot, percentage: pct, attempts: 1 };
+        } else {
+          prev.attempts += 1;
+          if (pct > prev.percentage || (pct === prev.percentage && sc > prev.score)) {
+            prev.score = sc;
+            prev.total = tot;
+            prev.percentage = pct;
+          }
+        }
+      });
+      return bestMap;
+    }
+
     async function loadTestsAndAccess(userEmail) {
       const grid = document.getElementById("testsGrid");
       const hint = document.getElementById("testsHint");
@@ -1543,23 +1586,25 @@ E: Центросома
         return;
       }
 
-      hint.textContent = `Доступно тестів: ${allowedTests.length}`;
+      const [pRes, rRes] = await Promise.all([
+        sb.from("test_progress").select("test_id, progress_data").eq("email", userEmail),
+        sb.from("test_results").select("test_id, score, total_questions, percentage").eq("student_email", userEmail)
+      ]);
 
       let cloudProgressByTest = {};
-      const { data: pRows, error: pError } = await sb
-        .from("test_progress")
-        .select("test_id, progress_data")
-        .eq("email", userEmail);
-
-      if (pError) {
-        showDbAlert("Помилка завантаження прогресу (test_progress): " + pError.message);
-      } else if (Array.isArray(pRows)) {
-        pRows.forEach(r => {
+      if (pRes.error) {
+        showDbAlert("Помилка завантаження прогресу (test_progress): " + pRes.error.message);
+      } else if (Array.isArray(pRes.data)) {
+        pRes.data.forEach(r => {
           if (r.test_id && r.test_id !== COLLECTIONS_META_TEST_ID && r.progress_data) {
             cloudProgressByTest[String(r.test_id)] = r.progress_data;
           }
         });
       }
+
+      const bestResultsByTest = rRes.error ? {} : buildBestResultsMap(rRes.data);
+      const completedCount = allowedTests.filter(t => Boolean(bestResultsByTest[String(t.id)])).length;
+      hint.textContent = `Доступно тестів: ${allowedTests.length} • Пройдено тем: ${completedCount} з ${allowedTests.length}`;
 
       allowedTests.forEach(t => {
         const testKey = String(t.id);
@@ -1572,6 +1617,31 @@ E: Центросома
 
         const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
         const hasSaved = saved && saved.totalQuestions && answeredCount > 0;
+        const best = bestResultsByTest[testKey] || null;
+
+        let progressBlockHtml = `<div class="muted" style="margin-top:8px;">Ще не пройдено</div>`;
+        if (best) {
+          const pctNum = Number(best.percentage || 0);
+          const pctText = pctNum.toFixed(2).replace(/\.00$/, "");
+          const fillClass = pctNum >= 70 ? "progress-bar-fill-good" : "";
+          progressBlockHtml = `
+            <div class="msg-status" style="margin-top:8px;">
+              Найкращий результат: <strong>${pctText}%</strong> (${best.score}/${best.total})
+            </div>
+            <div class="progress-bar-track">
+              <div class="progress-bar-fill ${fillClass}" style="width: ${Math.max(0, Math.min(100, pctNum))}%;"></div>
+            </div>
+          `;
+        }
+
+        const draftHtml = hasSaved
+          ? `<div class="muted" style="margin-top:6px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>`
+          : "";
+
+        const btnLabel = hasSaved
+          ? "Продовжити тест"
+          : (best ? "Пройти ще раз (покращити)" : "Розпочати тест");
+
         const card = document.createElement("div");
         card.className = "test-item";
         card.innerHTML = `
@@ -1579,9 +1649,10 @@ E: Центросома
             <div class="test-num">Тест №${t.test_number}</div>
             <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
             <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
-            ${hasSaved ? `<div class="msg-status" style="margin-top:8px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>` : ""}
+            ${progressBlockHtml}
+            ${draftHtml}
           </div>
-          <button class="btn btn-sm" onclick="startTest('${t.id}')">${hasSaved ? "Продовжити тест" : "Розпочати тест"}</button>
+          <button class="btn btn-sm" onclick="startTest('${t.id}')">${btnLabel}</button>
         `;
         grid.appendChild(card);
       });
@@ -1799,20 +1870,41 @@ E: Центросома
 
       recalculateScoreFromAnswers();
       const total = currentQuestions.length;
-      const pct = ((score / total) * 100).toFixed(2);
+      const pct = parseFloat(((score / total) * 100).toFixed(2));
 
       if (quizMode === "normal") {
+        const cleanEmail = normEmail(currentUser.email);
+        const { data: prevRows } = await sb
+          .from("test_results")
+          .select("score, total_questions, percentage")
+          .eq("student_email", cleanEmail)
+          .eq("test_id", currentTest.id);
+
+        const prevBestMap = buildBestResultsMap(prevRows);
+        const prevBest = prevBestMap[String(currentTest.id)] || null;
+        const isImproved = prevBest ? (pct > prevBest.percentage || (pct === prevBest.percentage && score > prevBest.score)) : true;
+
         await sb.from("test_results").insert({
-          student_email: normEmail(currentUser.email),
+          student_email: cleanEmail,
           test_id: currentTest.id,
           score,
           total_questions: total,
-          percentage: parseFloat(pct)
+          percentage: pct
         });
 
         clearQuizProgress(String(currentTest.id));
+
+        const bestPct = prevBest ? Math.max(pct, prevBest.percentage) : pct;
+        const bestScore = prevBest ? (pct > prevBest.percentage ? score : (pct === prevBest.percentage ? Math.max(score, prevBest.score) : prevBest.score)) : score;
+
+        const recordNote = prevBest
+          ? (isImproved
+            ? `<div class="msg-status" style="margin-top:8px;">Новий найкращий результат для цієї теми: <strong>${bestPct}%</strong> (${bestScore}/${total})!</div>`
+            : `<div class="muted" style="margin-top:8px;">Ваш найкращий результат залишається: <strong>${bestPct}%</strong> (${bestScore}/${total}).</div>`)
+          : "";
+
         document.getElementById("summaryText").innerHTML =
-          `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.`;
+          `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.${recordNote}`;
       } else {
         document.getElementById("summaryText").innerHTML =
           `Тренування завершено: правильно <strong>${score}</strong> із <strong>${total}</strong> запитань (<strong>${pct}%</strong>). Залишилось помилкових: <strong>${wrongQuestionIds.length}</strong>.`;
