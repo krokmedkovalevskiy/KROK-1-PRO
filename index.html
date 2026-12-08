@@ -477,29 +477,6 @@
       color: var(--text-muted);
       font-weight: 600;
     }
-
-    .manage-q-card {
-      background: var(--bg-input);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-top: 12px;
-    }
-
-    .manage-q-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-
-    .manage-q-actions {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
   </style>
 </head>
 <body>
@@ -646,22 +623,28 @@ E: Центросома
       </div>
 
       <div id="tabManageTests" class="hidden">
-        <div class="card-title" style="font-size: 16px;">Керування тестами та запитаннями</div>
+        <div class="card-title" style="font-size: 16px;">Редагування всього тесту за один раз</div>
         <p class="muted" style="margin-top: 4px;">
-          Можна очистити всі питання вибраного тесту, видалити тест цілком або відредагувати/видалити окреме запитання.
+          Оберіть тест — усі його запитання завантажаться нижче у форматі <b>П: / A–E: / Відповідь: / Пояснення:</b>. Можна редагувати, видаляти або дописувати нові блоки й зберегти весь тест одним натисканням.
         </p>
 
         <label for="manageTestSelect">Оберіть тест</label>
-        <select id="manageTestSelect" onchange="loadTestQuestionsForManage()"></select>
+        <select id="manageTestSelect" onchange="loadTestQuestionsBulkForManage()"></select>
 
         <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
-          <button class="btn btn-sm btn-secondary" onclick="loadTestQuestionsForManage()">Оновити список питань</button>
-          <button class="btn btn-sm btn-danger" onclick="clearSelectedTestQuestions()">Очистити всі питання тесту</button>
-          <button class="btn btn-sm btn-danger" onclick="deleteSelectedTest()">Видалити тест</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="loadTestQuestionsBulkForManage()">Оновити з бази</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="clearSelectedTestQuestions()">Очистити всі питання тесту</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteSelectedTest()">Видалити тест</button>
+        </div>
+
+        <label for="manageBulkQuestionsEditor">Усі запитання обраного тесту (розділяйте блоки порожнім рядком)</label>
+        <textarea id="manageBulkQuestionsEditor" style="min-height: 360px;" placeholder="Оберіть тест, щоб завантажити його запитання для редагування або вставте новий список блоків П: / A–E: / Відповідь: / Пояснення:"></textarea>
+
+        <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-success" onclick="saveBulkEditedTestQuestions()">Зберегти весь тест (перезаписати)</button>
         </div>
 
         <div id="manageStatus" class="msg-status"></div>
-        <div id="manageQuestionsContainer"></div>
       </div>
     </section>
 
@@ -1875,7 +1858,7 @@ E: Центросома
       if (tabId === "tabResults") loadAdminResults();
       if (tabId === "tabManageTests") {
         populateTestSelects();
-        loadTestQuestionsForManage();
+        loadTestQuestionsBulkForManage();
       }
     }
 
@@ -1899,6 +1882,65 @@ E: Центросома
           s3.value = prevManageId;
         }
       }
+    }
+
+    function parseBulkQuestionBlocks(rawText, testId, startOrder = 0) {
+      const blocks = String(rawText || "").trim().split(/\n\s*\n/).filter(b => b.trim());
+      const rows = [];
+
+      for (let i = 0; i < blocks.length; i++) {
+        const lines = blocks[i].split("\n").map(l => l.trim()).filter(Boolean);
+        const map = {};
+        for (const line of lines) {
+          if (/^П\s*:/i.test(line)) map.q = line.replace(/^П\s*:\s*/i, "");
+          else if (/^A\s*:/i.test(line)) map.a = line.replace(/^A\s*:\s*/i, "");
+          else if (/^B\s*:/i.test(line)) map.b = line.replace(/^B\s*:\s*/i, "");
+          else if (/^C\s*:/i.test(line)) map.c = line.replace(/^C\s*:\s*/i, "");
+          else if (/^D\s*:/i.test(line)) map.d = line.replace(/^D\s*:\s*/i, "");
+          else if (/^E\s*:/i.test(line)) map.e = line.replace(/^E\s*:\s*/i, "");
+          else if (/^Відповідь\s*:/i.test(line)) map.correct = line.replace(/^Відповідь\s*:\s*/i, "").trim().toUpperCase();
+          else if (/^Пояснення\s*:/i.test(line)) map.exp = line.replace(/^Пояснення\s*:\s*/i, "");
+        }
+
+        if (!map.q || !map.a || !map.b || !map.c || !map.d || !map.e || !["A", "B", "C", "D", "E"].includes(map.correct)) {
+          return {
+            error: `Помилка у блоці №${i + 1}: перевірте наявність запитання (П:), варіантів A–E та правильної відповіді A–E.`
+          };
+        }
+
+        rows.push({
+          test_id: testId,
+          question_order: startOrder + i + 1,
+          question_text: map.q,
+          option_a: map.a,
+          option_b: map.b,
+          option_c: map.c,
+          option_d: map.d,
+          option_e: map.e,
+          correct_option: map.correct,
+          explanation: map.exp || ""
+        });
+      }
+
+      return { rows };
+    }
+
+    function formatQuestionsAsBulkText(questions) {
+      return (questions || []).map(q => {
+        const lines = [
+          `П: ${q.question_text || ""}`,
+          `A: ${q.option_a || ""}`,
+          `B: ${q.option_b || ""}`,
+          `C: ${q.option_c || ""}`,
+          `D: ${q.option_d || ""}`,
+          `E: ${q.option_e || ""}`,
+          `Відповідь: ${(q.correct_option || "A").toUpperCase()}`
+        ];
+        if (q.explanation && String(q.explanation).trim()) {
+          lines.push(`Пояснення: ${String(q.explanation).trim()}`);
+        }
+        return lines.join("\n");
+      }).join("\n\n");
     }
 
     async function createTest() {
@@ -1951,64 +1993,35 @@ E: Центросома
         ? Number(existingQuestions[0].question_order)
         : 0;
 
-      const blocks = raw.split(/\n\s*\n/);
-      const rows = [];
-
-      for (let i = 0; i < blocks.length; i++) {
-        const lines = blocks[i].split("\n").map(l => l.trim()).filter(Boolean);
-        const map = {};
-        for (const line of lines) {
-          if (/^П\s*:/i.test(line)) map.q = line.replace(/^П\s*:\s*/i, "");
-          else if (/^A\s*:/i.test(line)) map.a = line.replace(/^A\s*:\s*/i, "");
-          else if (/^B\s*:/i.test(line)) map.b = line.replace(/^B\s*:\s*/i, "");
-          else if (/^C\s*:/i.test(line)) map.c = line.replace(/^C\s*:\s*/i, "");
-          else if (/^D\s*:/i.test(line)) map.d = line.replace(/^D\s*:\s*/i, "");
-          else if (/^E\s*:/i.test(line)) map.e = line.replace(/^E\s*:\s*/i, "");
-          else if (/^Відповідь\s*:/i.test(line)) map.correct = line.replace(/^Відповідь\s*:\s*/i, "").trim().toUpperCase();
-          else if (/^Пояснення\s*:/i.test(line)) map.exp = line.replace(/^Пояснення\s*:\s*/i, "");
-        }
-
-        if (!map.q || !map.a || !map.b || !map.c || !map.d || !map.e || !["A","B","C","D","E"].includes(map.correct)) {
-          status.textContent = `Помилка у блоці №${i + 1}: перевірте наявність запитання, варіантів A–E та правильної відповіді A–E.`;
-          return;
-        }
-
-        rows.push({
-          test_id: testId,
-          question_order: startOrder + i + 1,
-          question_text: map.q,
-          option_a: map.a,
-          option_b: map.b,
-          option_c: map.c,
-          option_d: map.d,
-          option_e: map.e,
-          correct_option: map.correct,
-          explanation: map.exp || ""
-        });
+      const parsed = parseBulkQuestionBlocks(raw, testId, startOrder);
+      if (parsed.error) {
+        status.textContent = parsed.error;
+        return;
       }
 
-      const { error } = await sb.from("questions").insert(rows);
+      const { error } = await sb.from("questions").insert(parsed.rows);
       if (error) {
         status.textContent = "Помилка збереження питань: " + error.message;
         return;
       }
 
-      status.textContent = `Успішно додано запитань: ${rows.length}.`;
+      status.textContent = `Успішно додано запитань: ${parsed.rows.length}.`;
       document.getElementById("bulkQuestionsInput").value = "";
       if (String(document.getElementById("manageTestSelect")?.value) === String(testId)) {
-        await loadTestQuestionsForManage();
+        await loadTestQuestionsBulkForManage();
       }
     }
 
-    async function loadTestQuestionsForManage() {
+    async function loadTestQuestionsBulkForManage() {
       const testId = document.getElementById("manageTestSelect")?.value;
-      const container = document.getElementById("manageQuestionsContainer");
+      const editor = document.getElementById("manageBulkQuestionsEditor");
       const status = document.getElementById("manageStatus");
-      if (!container) return;
+      if (!editor) return;
 
       if (!testId) {
         managedQuestionsCache = [];
-        container.innerHTML = `<p class="muted" style="margin-top:12px;">Оберіть тест зі списку.</p>`;
+        editor.value = "";
+        if (status) status.textContent = "Оберіть тест зі списку.";
         return;
       }
 
@@ -2022,139 +2035,76 @@ E: Центросома
 
       if (error) {
         if (status) status.textContent = "Помилка завантаження питань: " + error.message;
-        container.innerHTML = "";
         return;
       }
 
       managedQuestionsCache = data || [];
+      editor.value = formatQuestionsAsBulkText(managedQuestionsCache);
+
       if (status) {
-        status.textContent = `Завантажено запитань: ${managedQuestionsCache.length}.`;
+        status.textContent = managedQuestionsCache.length
+          ? `Завантажено запитань: ${managedQuestionsCache.length}. Можете редагувати або додати нові блоки та натиснути «Зберегти весь тест (перезаписати)».`
+          : "У цьому тесті поки немає запитань. Вставте блоки запитань у поле вище та натисніть «Зберегти весь тест (перезаписати)».";
       }
-
-      if (!managedQuestionsCache.length) {
-        container.innerHTML = `<p class="muted" style="margin-top:12px;">У цьому тесті наразі немає запитань.</p>`;
-        return;
-      }
-
-      container.innerHTML = managedQuestionsCache.map((q, idx) => `
-        <div class="manage-q-card" id="manageQCard_${escapeHtml(q.id)}">
-          <div class="manage-q-head">
-            <strong>Питання №${idx + 1}</strong>
-            <div class="manage-q-actions">
-              <button type="button" class="btn btn-sm btn-success" onclick="saveEditedQuestion('${escapeHtml(q.id)}')">Зберегти зміни</button>
-              <button type="button" class="btn btn-sm btn-danger" onclick="deleteSingleQuestion('${escapeHtml(q.id)}')">Видалити питання</button>
-            </div>
-          </div>
-
-          <label>Текст запитання</label>
-          <textarea id="editQText_${escapeHtml(q.id)}" style="min-height: 75px;">${escapeHtml(q.question_text)}</textarea>
-
-          <div class="row-2">
-            <div>
-              <label>Варіант A</label>
-              <input id="editOptA_${escapeHtml(q.id)}" type="text" value="${escapeAttr(q.option_a)}" />
-            </div>
-            <div>
-              <label>Варіант B</label>
-              <input id="editOptB_${escapeHtml(q.id)}" type="text" value="${escapeAttr(q.option_b)}" />
-            </div>
-          </div>
-
-          <div class="row-2">
-            <div>
-              <label>Варіант C</label>
-              <input id="editOptC_${escapeHtml(q.id)}" type="text" value="${escapeAttr(q.option_c)}" />
-            </div>
-            <div>
-              <label>Варіант D</label>
-              <input id="editOptD_${escapeHtml(q.id)}" type="text" value="${escapeAttr(q.option_d)}" />
-            </div>
-          </div>
-
-          <div class="row-2">
-            <div>
-              <label>Варіант E</label>
-              <input id="editOptE_${escapeHtml(q.id)}" type="text" value="${escapeAttr(q.option_e)}" />
-            </div>
-            <div>
-              <label>Правильна відповідь</label>
-              <select id="editCorrect_${escapeHtml(q.id)}">
-                ${["A", "B", "C", "D", "E"].map(letter =>
-                  `<option value="${letter}" ${q.correct_option === letter ? "selected" : ""}>${letter}</option>`
-                ).join("")}
-              </select>
-            </div>
-          </div>
-
-          <label>Пояснення</label>
-          <textarea id="editExp_${escapeHtml(q.id)}" style="min-height: 65px;">${escapeHtml(q.explanation || "")}</textarea>
-        </div>
-      `).join("");
     }
 
-    async function saveEditedQuestion(questionId) {
+    async function saveBulkEditedTestQuestions() {
+      const testId = document.getElementById("manageTestSelect")?.value;
+      const editor = document.getElementById("manageBulkQuestionsEditor");
       const status = document.getElementById("manageStatus");
-      const qText = document.getElementById(`editQText_${questionId}`)?.value.trim() || "";
-      const optA = document.getElementById(`editOptA_${questionId}`)?.value.trim() || "";
-      const optB = document.getElementById(`editOptB_${questionId}`)?.value.trim() || "";
-      const optC = document.getElementById(`editOptC_${questionId}`)?.value.trim() || "";
-      const optD = document.getElementById(`editOptD_${questionId}`)?.value.trim() || "";
-      const optE = document.getElementById(`editOptE_${questionId}`)?.value.trim() || "";
-      const correct = document.getElementById(`editCorrect_${questionId}`)?.value || "A";
-      const explanation = document.getElementById(`editExp_${questionId}`)?.value.trim() || "";
+      const testObj = allTests.find(t => String(t.id) === String(testId));
+      if (!testId || !testObj || !editor) return;
 
-      if (!qText || !optA || !optB || !optC || !optD || !optE) {
-        if (status) status.textContent = "Заповніть текст запитання та всі варіанти A–E.";
+      const raw = editor.value.trim();
+      if (!raw) {
+        if (status) status.textContent = "Поле порожнє. Якщо хочете видалити всі запитання, натисніть «Очистити всі питання тесту».";
         return;
       }
 
-      const { error } = await sb
-        .from("questions")
-        .update({
-          question_text: qText,
-          option_a: optA,
-          option_b: optB,
-          option_c: optC,
-          option_d: optD,
-          option_e: optE,
-          correct_option: correct,
-          explanation
-        })
-        .eq("id", questionId);
-
-      if (error) {
-        if (status) status.textContent = "Помилка збереження запитання: " + error.message;
+      const parsed = parseBulkQuestionBlocks(raw, testId, 0);
+      if (parsed.error) {
+        if (status) status.textContent = parsed.error;
         return;
       }
 
-      if (status) status.textContent = "Зміни до запитання збережено.";
-    }
+      if (status) status.textContent = "Зберігаємо оновлений тест...";
 
-    async function deleteSingleQuestion(questionId) {
-      const status = document.getElementById("manageStatus");
-      if (!confirm("Видалити це запитання з бази?")) return;
+      const oldIds = new Set(managedQuestionsCache.map(q => String(q.id)));
 
-      const { error } = await sb
+      const { error: delError } = await sb
         .from("questions")
         .delete()
-        .eq("id", questionId);
+        .eq("test_id", testId);
 
-      if (error) {
-        if (status) status.textContent = "Помилка видалення запитання: " + error.message;
+      if (delError) {
+        if (status) status.textContent = "Помилка очищення старих питань перед збереженням: " + delError.message;
         return;
       }
 
-      const idStr = String(questionId);
-      savedQuestionIds = savedQuestionIds.filter(x => String(x) !== idStr);
-      wrongQuestionIds = wrongQuestionIds.filter(x => String(x) !== idStr);
-      persistCollections();
+      const { error: insError } = await sb
+        .from("questions")
+        .insert(parsed.rows);
 
-      if (status) status.textContent = "Запитання видалено.";
-      await loadTestQuestionsForManage();
+      if (insError) {
+        if (status) status.textContent = "Помилка запису оновлених питань: " + insError.message;
+        return;
+      }
+
+      if (oldIds.size) {
+        savedQuestionIds = savedQuestionIds.filter(id => !oldIds.has(String(id)));
+        wrongQuestionIds = wrongQuestionIds.filter(id => !oldIds.has(String(id)));
+        persistCollections();
+      }
+
+      await loadTestQuestionsBulkForManage();
+      if (status) {
+        status.textContent = `Тест №${testObj.test_number} «${testObj.title}» оновлено. Збережено запитань: ${parsed.rows.length}.`;
+      }
     }
 
     async function clearSelectedTestQuestions() {
       const testId = document.getElementById("manageTestSelect")?.value;
+      const editor = document.getElementById("manageBulkQuestionsEditor");
       const status = document.getElementById("manageStatus");
       const testObj = allTests.find(t => String(t.id) === String(testId));
       if (!testId || !testObj) return;
@@ -2180,10 +2130,11 @@ E: Центросома
         persistCollections();
       }
 
+      managedQuestionsCache = [];
+      if (editor) editor.value = "";
       if (status) {
-        status.textContent = `Усі запитання тесту №${testObj.test_number} «${testObj.title}» видалено. Тепер можна завантажити нові.`;
+        status.textContent = `Усі запитання тесту №${testObj.test_number} «${testObj.title}» видалено. Можете вставити нові сюди або через першу вкладку.`;
       }
-      await loadTestQuestionsForManage();
     }
 
     async function deleteSelectedTest() {
@@ -2222,7 +2173,7 @@ E: Центросома
         status.textContent = `Тест №${testObj.test_number} «${testObj.title}» видалено.`;
       }
       await loadTestsAndAccess(normEmail(currentUser.email));
-      await loadTestQuestionsForManage();
+      await loadTestQuestionsBulkForManage();
     }
 
     async function grantStudentAccess() {
@@ -2334,10 +2285,6 @@ E: Центросома
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-    }
-
-    function escapeAttr(str) {
-      return escapeHtml(str).replace(/'/g, "&#39;");
     }
 
     initApp();
