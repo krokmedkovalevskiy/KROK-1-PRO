@@ -288,6 +288,11 @@
       background: var(--bg-card-hover);
     }
 
+    .test-item-baseline {
+      border-color: #38bdf8;
+      background: rgba(56, 189, 248, 0.06);
+    }
+
     .test-item-saved {
       border-color: var(--warn-border);
     }
@@ -302,6 +307,10 @@
       letter-spacing: 0.06em;
       color: var(--status-text);
       font-weight: 700;
+    }
+
+    .test-num-baseline {
+      color: #38bdf8;
     }
 
     .test-num-warn {
@@ -570,18 +579,19 @@
       <div id="tabAddTest">
         <div class="row-2">
           <div>
-            <label for="newTestNumber">Номер уроку / тесту (1–40)</label>
-            <input id="newTestNumber" type="number" min="1" placeholder="1" />
+            <label for="newTestNumber">Номер уроку / теми (0 — вихідний рівень, 1–40 — основні теми)</label>
+            <input id="newTestNumber" type="number" min="0" placeholder="0 або 1" />
           </div>
           <div>
             <label for="newTestTitle">Назва тесту</label>
-            <input id="newTestTitle" type="text" placeholder="Наприклад: Молекулярна біологія" />
+            <input id="newTestTitle" type="text" placeholder="Наприклад: Вихідний рівень знань" />
           </div>
         </div>
         <label for="newTestDesc">Короткий опис (необов'язково)</label>
         <input id="newTestDesc" type="text" placeholder="Тема, блок або примітка" />
-        <div style="margin-top: 12px;">
+        <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
           <button class="btn btn-success" onclick="createTest()">Створити тест у базі</button>
+          <button type="button" class="btn btn-secondary" onclick="ensureBaselineZeroTest()">Швидко створити Тему 0 (Вихідний рівень знань)</button>
         </div>
 
         <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
@@ -675,7 +685,13 @@ E: Центросома
 
       <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
 
-      <div class="card-title">Доступні тести</div>
+      <div class="card-title">Вихідний рівень знань (0 тема)</div>
+      <p class="muted">Вхідна діагностика перед основними 40 темами курсу.</p>
+      <div id="baselineTestGrid" class="tests-grid"></div>
+
+      <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
+
+      <div class="card-title">Основні теми (1–40)</div>
       <p id="testsHint" class="muted">Завантаження списку тестів...</p>
       <div id="testsGrid" class="tests-grid"></div>
     </section>
@@ -751,6 +767,20 @@ E: Центросома
     let isForcingLogout = false;
     let boundEmail = null;
     let managedQuestionsCache = [];
+
+    function isBaselineZeroTest(t) {
+      return Number(t?.test_number) === 0;
+    }
+
+    function formatTestBadge(t) {
+      return isBaselineZeroTest(t) ? "0 тема • Вихідний рівень знань" : `Тест №${t.test_number}`;
+    }
+
+    function formatTestOptionLabel(t) {
+      return isBaselineZeroTest(t)
+        ? `0 тема — ${t.title}`
+        : `№${t.test_number} — ${t.title}`;
+    }
 
     function applyTheme(mode) {
       const isLight = mode === "light";
@@ -1540,10 +1570,63 @@ E: Центросома
       return bestMap;
     }
 
+    function buildTestCardElement(t, bestResultsByTest, cloudProgressByTest, isBaseline = false) {
+      const testKey = String(t.id);
+      const localSaved = loadLocalQuizProgress(testKey);
+      const cloudSaved = cloudProgressByTest[testKey] || null;
+      let saved = cloudSaved || localSaved;
+      if (cloudSaved && localSaved && (localSaved.updatedAt || 0) > (cloudSaved.updatedAt || 0)) {
+        saved = localSaved;
+      }
+
+      const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
+      const hasSaved = saved && saved.totalQuestions && answeredCount > 0;
+      const best = bestResultsByTest[testKey] || null;
+
+      let progressBlockHtml = `<div class="muted" style="margin-top:8px;">Ще не пройдено</div>`;
+      if (best) {
+        const pctNum = Number(best.percentage || 0);
+        const pctText = pctNum.toFixed(2).replace(/\.00$/, "");
+        const fillClass = pctNum >= 70 ? "progress-bar-fill-good" : "";
+        progressBlockHtml = `
+          <div class="msg-status" style="margin-top:8px;">
+            Найкращий результат: <strong>${pctText}%</strong> (${best.score}/${best.total})
+          </div>
+          <div class="progress-bar-track">
+            <div class="progress-bar-fill ${fillClass}" style="width: ${Math.max(0, Math.min(100, pctNum))}%;"></div>
+          </div>
+        `;
+      }
+
+      const draftHtml = hasSaved
+        ? `<div class="muted" style="margin-top:6px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>`
+        : "";
+
+      const btnLabel = hasSaved
+        ? "Продовжити тест"
+        : (best ? "Пройти ще раз (покращити)" : "Розпочати тест");
+
+      const card = document.createElement("div");
+      card.className = isBaseline ? "test-item test-item-baseline" : "test-item";
+      card.innerHTML = `
+        <div>
+          <div class="test-num ${isBaseline ? "test-num-baseline" : ""}">${escapeHtml(formatTestBadge(t))}</div>
+          <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
+          <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
+          ${progressBlockHtml}
+          ${draftHtml}
+        </div>
+        <button class="btn btn-sm" onclick="startTest('${t.id}')">${btnLabel}</button>
+      `;
+      return card;
+    }
+
     async function loadTestsAndAccess(userEmail) {
       const grid = document.getElementById("testsGrid");
+      const baselineGrid = document.getElementById("baselineTestGrid");
       const hint = document.getElementById("testsHint");
       grid.innerHTML = "";
+      if (baselineGrid) baselineGrid.innerHTML = "";
 
       const { data: testsData, error: testsError } = await sb
         .from("tests")
@@ -1581,10 +1664,8 @@ E: Центросома
           : allTests.filter(t => allowedIds.has(t.id));
       }
 
-      if (!allowedTests.length) {
-        hint.textContent = "Для вашої пошти ще не відкрито жодного тесту. Зверніться до викладача.";
-        return;
-      }
+      const baselineTests = allowedTests.filter(isBaselineZeroTest);
+      const mainTopics = allowedTests.filter(t => !isBaselineZeroTest(t));
 
       const [pRes, rRes] = await Promise.all([
         sb.from("test_progress").select("test_id, progress_data").eq("email", userEmail),
@@ -1603,58 +1684,38 @@ E: Центросома
       }
 
       const bestResultsByTest = rRes.error ? {} : buildBestResultsMap(rRes.data);
-      const completedCount = allowedTests.filter(t => Boolean(bestResultsByTest[String(t.id)])).length;
-      hint.textContent = `Доступно тестів: ${allowedTests.length} • Пройдено тем: ${completedCount} з ${allowedTests.length}`;
 
-      allowedTests.forEach(t => {
-        const testKey = String(t.id);
-        const localSaved = loadLocalQuizProgress(testKey);
-        const cloudSaved = cloudProgressByTest[testKey] || null;
-        let saved = cloudSaved || localSaved;
-        if (cloudSaved && localSaved && (localSaved.updatedAt || 0) > (cloudSaved.updatedAt || 0)) {
-          saved = localSaved;
-        }
-
-        const answeredCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
-        const hasSaved = saved && saved.totalQuestions && answeredCount > 0;
-        const best = bestResultsByTest[testKey] || null;
-
-        let progressBlockHtml = `<div class="muted" style="margin-top:8px;">Ще не пройдено</div>`;
-        if (best) {
-          const pctNum = Number(best.percentage || 0);
-          const pctText = pctNum.toFixed(2).replace(/\.00$/, "");
-          const fillClass = pctNum >= 70 ? "progress-bar-fill-good" : "";
-          progressBlockHtml = `
-            <div class="msg-status" style="margin-top:8px;">
-              Найкращий результат: <strong>${pctText}%</strong> (${best.score}/${best.total})
-            </div>
-            <div class="progress-bar-track">
-              <div class="progress-bar-fill ${fillClass}" style="width: ${Math.max(0, Math.min(100, pctNum))}%;"></div>
+      if (baselineGrid) {
+        if (baselineTests.length) {
+          baselineTests.forEach(t => {
+            baselineGrid.appendChild(buildTestCardElement(t, bestResultsByTest, cloudProgressByTest, true));
+          });
+        } else if (isAdmin) {
+          baselineGrid.innerHTML = `
+            <div class="test-item test-item-baseline">
+              <div>
+                <div class="test-num test-num-baseline">0 тема • Ще не створено</div>
+                <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Вихідний рівень знань</div>
+                <div class="muted" style="margin-top: 4px;">Створіть 0-ту тему, щоб студенти могли пройти вхідну діагностику.</div>
+              </div>
+              <button class="btn btn-sm btn-success" onclick="ensureBaselineZeroTest()">Створити 0 тему</button>
             </div>
           `;
+        } else {
+          baselineGrid.innerHTML = `<p class="muted">0-ту тему «Вихідний рівень знань» ще не відкрито або не створено.</p>`;
         }
+      }
 
-        const draftHtml = hasSaved
-          ? `<div class="muted" style="margin-top:6px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>`
-          : "";
+      if (!mainTopics.length) {
+        hint.textContent = "Для вашої пошти ще не відкрито жодної з 40 основних тем. Зверніться до викладача.";
+        return;
+      }
 
-        const btnLabel = hasSaved
-          ? "Продовжити тест"
-          : (best ? "Пройти ще раз (покращити)" : "Розпочати тест");
+      const completedMainCount = mainTopics.filter(t => Boolean(bestResultsByTest[String(t.id)])).length;
+      hint.textContent = `Доступно тем (1–40): ${mainTopics.length} • Пройдено тем: ${completedMainCount} з ${mainTopics.length}`;
 
-        const card = document.createElement("div");
-        card.className = "test-item";
-        card.innerHTML = `
-          <div>
-            <div class="test-num">Тест №${t.test_number}</div>
-            <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">${escapeHtml(t.title)}</div>
-            <div class="muted" style="margin-top: 4px;">${escapeHtml(t.description || "")}</div>
-            ${progressBlockHtml}
-            ${draftHtml}
-          </div>
-          <button class="btn btn-sm" onclick="startTest('${t.id}')">${btnLabel}</button>
-        `;
-        grid.appendChild(card);
+      mainTopics.forEach(t => {
+        grid.appendChild(buildTestCardElement(t, bestResultsByTest, cloudProgressByTest, false));
       });
     }
 
@@ -1753,7 +1814,7 @@ E: Центросома
       const existingAnswer = answersMap[qIndex] || null;
 
       const labelPrefix = quizMode === "normal"
-        ? `Тест №${currentTest.test_number}: ${currentTest.title}`
+        ? `${formatTestBadge(currentTest)}: ${currentTest.title}`
         : currentTest.title;
 
       document.getElementById("quizTestLabel").textContent = labelPrefix;
@@ -1961,7 +2022,7 @@ E: Центросома
       if (!s1 || !s2) return;
 
       const optionsHtml = allTests.map(t =>
-        `<option value="${t.id}">№${t.test_number} — ${escapeHtml(t.title)}</option>`
+        `<option value="${t.id}">${escapeHtml(formatTestOptionLabel(t))}</option>`
       ).join("");
 
       s1.innerHTML = optionsHtml;
@@ -1973,6 +2034,39 @@ E: Центросома
         if (prevManageId && allTests.some(t => String(t.id) === String(prevManageId))) {
           s3.value = prevManageId;
         }
+      }
+    }
+
+    async function ensureBaselineZeroTest() {
+      const status = document.getElementById("adminStatus");
+      const existing = allTests.find(isBaselineZeroTest);
+      if (existing) {
+        if (status) status.textContent = `0-та тема «${existing.title}» уже існує в базі.`;
+        return;
+      }
+
+      const { data, error } = await sb
+        .from("tests")
+        .insert({
+          test_number: 0,
+          title: "Вихідний рівень знань",
+          description: "Вхідна діагностика перед основними 40 темами",
+          is_active: true
+        })
+        .select()
+        .single();
+
+      if (error) {
+        if (status) status.textContent = "Помилка створення 0-ї теми: " + error.message;
+        alert("Помилка створення 0-ї теми: " + error.message);
+        return;
+      }
+
+      if (status) status.textContent = "Створено 0-ту тему «Вихідний рівень знань».";
+      await loadTestsAndAccess(normEmail(currentUser.email));
+      if (data?.id) {
+        const targetSelect = document.getElementById("targetTestSelect");
+        if (targetSelect) targetSelect.value = data.id;
       }
     }
 
@@ -2041,8 +2135,8 @@ E: Центросома
       const desc = document.getElementById("newTestDesc").value.trim();
       const status = document.getElementById("adminStatus");
 
-      if (!num || !title) {
-        status.textContent = "Вкажіть номер і назву тесту.";
+      if (Number.isNaN(num) || num < 0 || !title) {
+        status.textContent = "Вкажіть коректний номер (0 або більше) і назву тесту.";
         return;
       }
 
@@ -2058,7 +2152,9 @@ E: Центросома
         return;
       }
 
-      status.textContent = `Тест №${num} «${title}» створено.`;
+      status.textContent = num === 0
+        ? `0-ту тему «${title}» створено.`
+        : `Тест №${num} «${title}» створено.`;
       document.getElementById("newTestTitle").value = "";
       document.getElementById("newTestDesc").value = "";
       await loadTestsAndAccess(normEmail(currentUser.email));
@@ -2190,7 +2286,7 @@ E: Центросома
 
       await loadTestQuestionsBulkForManage();
       if (status) {
-        status.textContent = `Тест №${testObj.test_number} «${testObj.title}» оновлено. Збережено запитань: ${parsed.rows.length}.`;
+        status.textContent = `${formatTestBadge(testObj)} «${testObj.title}» оновлено. Збережено запитань: ${parsed.rows.length}.`;
       }
     }
 
@@ -2201,7 +2297,7 @@ E: Центросома
       const testObj = allTests.find(t => String(t.id) === String(testId));
       if (!testId || !testObj) return;
 
-      if (!confirm(`Очистити ВСІ запитання з тесту №${testObj.test_number} «${testObj.title}»? Сам тест залишиться.`)) {
+      if (!confirm(`Очистити ВСІ запитання з ${formatTestBadge(testObj)} «${testObj.title}»? Сам тест залишиться.`)) {
         return;
       }
 
@@ -2225,7 +2321,7 @@ E: Центросома
       managedQuestionsCache = [];
       if (editor) editor.value = "";
       if (status) {
-        status.textContent = `Усі запитання тесту №${testObj.test_number} «${testObj.title}» видалено. Можете вставити нові сюди або через першу вкладку.`;
+        status.textContent = `Усі запитання ${formatTestBadge(testObj)} «${testObj.title}» видалено. Можете вставити нові сюди або через першу вкладку.`;
       }
     }
 
@@ -2235,7 +2331,7 @@ E: Центросома
       const testObj = allTests.find(t => String(t.id) === String(testId));
       if (!testId || !testObj) return;
 
-      if (!confirm(`Повністю видалити тест №${testObj.test_number} «${testObj.title}» разом з усіма його запитаннями?`)) {
+      if (!confirm(`Повністю видалити ${formatTestBadge(testObj)} «${testObj.title}» разом з усіма його запитаннями?`)) {
         return;
       }
 
@@ -2262,7 +2358,7 @@ E: Центросома
       }
 
       if (status) {
-        status.textContent = `Тест №${testObj.test_number} «${testObj.title}» видалено.`;
+        status.textContent = `${formatTestBadge(testObj)} «${testObj.title}» видалено.`;
       }
       await loadTestsAndAccess(normEmail(currentUser.email));
       await loadTestQuestionsBulkForManage();
@@ -2311,7 +2407,7 @@ E: Центросома
         return;
       }
 
-      const testMap = Object.fromEntries(allTests.map(t => [t.id, `№${t.test_number} ${t.title}`]));
+      const testMap = Object.fromEntries(allTests.map(t => [t.id, formatTestOptionLabel(t)]));
       const rowsHtml = data.map(r => `
         <tr>
           <td>${escapeHtml(r.email)}</td>
@@ -2352,7 +2448,7 @@ E: Центросома
         return;
       }
 
-      const testMap = Object.fromEntries(allTests.map(t => [t.id, `№${t.test_number} ${t.title}`]));
+      const testMap = Object.fromEntries(allTests.map(t => [t.id, formatTestOptionLabel(t)]));
       const rowsHtml = data.map(r => `
         <tr>
           <td>${escapeHtml(r.student_email)}</td>
