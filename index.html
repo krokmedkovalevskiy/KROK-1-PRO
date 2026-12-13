@@ -341,6 +341,86 @@
       background: var(--success);
     }
 
+    .side-timer-widget {
+      position: fixed;
+      right: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 120;
+      width: 158px;
+      background: var(--bg-card);
+      border: 1px solid #38bdf8;
+      border-radius: 16px;
+      padding: 14px 12px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+      text-align: center;
+    }
+
+    .side-timer-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .side-timer-value {
+      font-size: 24px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #38bdf8;
+      margin-top: 4px;
+      line-height: 1.15;
+    }
+
+    .side-timer-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .side-timer-widget.timer-warning {
+      border-color: var(--warn-border);
+      background: var(--warn-bg);
+    }
+
+    .side-timer-widget.timer-warning .side-timer-value {
+      color: var(--warn-text);
+    }
+
+    .side-timer-widget.timer-critical {
+      border-color: var(--danger);
+      background: var(--danger-bg);
+    }
+
+    .side-timer-widget.timer-critical .side-timer-value {
+      color: var(--q-wrong-text);
+    }
+
+    @media (max-width: 1240px) {
+      .side-timer-widget {
+        position: static;
+        transform: none;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        text-align: left;
+        margin-bottom: 14px;
+        padding: 10px 14px;
+      }
+
+      .side-timer-value {
+        margin-top: 0;
+        font-size: 20px;
+      }
+
+      .side-timer-sub {
+        margin-top: 0;
+      }
+    }
+
     .protected-quiz,
     .protected-quiz * {
       -webkit-user-select: none;
@@ -686,7 +766,7 @@ E: Центросома
       <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
 
       <div class="card-title">Апробаційний КРОК (0 тема — вхідний рівень знань)</div>
-      <p class="muted">Вхідний зріз рівня знань перед основними 40 темами курсу.</p>
+      <p class="muted">Вхідний зріз рівня знань перед основними 40 темами курсу. Ліміт часу: 150 хвилин.</p>
       <div id="baselineTestGrid" class="tests-grid"></div>
 
       <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
@@ -697,6 +777,14 @@ E: Центросома
     </section>
 
     <section id="quizSection" class="card protected-quiz hidden">
+      <aside id="sideTimerWidget" class="side-timer-widget hidden" aria-live="polite">
+        <div class="side-timer-label">Таймер • 150 хв</div>
+        <div>
+          <div id="sideTimerValue" class="side-timer-value">02:30:00</div>
+          <div id="sideTimerSub" class="side-timer-sub">Апробаційний КРОК</div>
+        </div>
+      </aside>
+
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px;">
         <div>
           <div id="quizTestLabel" class="test-num"></div>
@@ -720,7 +808,7 @@ E: Центросома
 
       <div style="margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px;">
         <button id="nextQuestionBtn" class="btn hidden" onclick="nextQuestion()">Наступне запитання</button>
-        <button id="finishQuizBtn" class="btn btn-success hidden" onclick="finishQuiz()">Завершити тест</button>
+        <button id="finishQuizBtn" class="btn btn-success hidden" onclick="finishQuiz(false)">Завершити тест</button>
       </div>
     </section>
 
@@ -740,6 +828,7 @@ E: Центросома
     const USER_COLLECTIONS_PREFIX = "krok_user_collections_";
     const COLLECTIONS_META_TEST_ID = "user_collections";
     const THEME_STORAGE_KEY = "krok_theme_mode";
+    const BASELINE_TIME_LIMIT_SECONDS = 150 * 60; // 150 хвилин виключно для 0 теми
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: {
@@ -767,20 +856,106 @@ E: Центросома
     let isForcingLogout = false;
     let boundEmail = null;
     let managedQuestionsCache = [];
+    let remainingSeconds = null;
+    let quizTimerInterval = null;
+    let isAutoFinishingByTime = false;
 
     function isBaselineZeroTest(t) {
       return Number(t?.test_number) === 0;
     }
 
+    function hasTimeLimitForCurrentTest() {
+      return quizMode === "normal" && Boolean(currentTest) && isBaselineZeroTest(currentTest);
+    }
+
+    function formatDurationClock(totalSec) {
+      const safeSec = Math.max(0, Math.floor(Number(totalSec) || 0));
+      const hours = Math.floor(safeSec / 3600);
+      const mins = Math.floor((safeSec % 3600) / 60);
+      const secs = safeSec % 60;
+      const mm = String(mins).padStart(2, "0");
+      const ss = String(secs).padStart(2, "0");
+      if (hours > 0) {
+        return `${String(hours).padStart(2, "0")}:${mm}:${ss}`;
+      }
+      return `${mm}:${ss}`;
+    }
+
+    function stopQuizTimer() {
+      if (quizTimerInterval) {
+        clearInterval(quizTimerInterval);
+        quizTimerInterval = null;
+      }
+      const widget = document.getElementById("sideTimerWidget");
+      if (widget) {
+        widget.classList.add("hidden");
+        widget.classList.remove("timer-warning", "timer-critical");
+      }
+    }
+
+    function updateSideTimerDisplay() {
+      const widget = document.getElementById("sideTimerWidget");
+      const valueEl = document.getElementById("sideTimerValue");
+      const subEl = document.getElementById("sideTimerSub");
+      if (!widget || !valueEl || !hasTimeLimitForCurrentTest() || typeof remainingSeconds !== "number") {
+        if (widget) widget.classList.add("hidden");
+        return;
+      }
+
+      widget.classList.remove("hidden", "timer-warning", "timer-critical");
+      valueEl.textContent = formatDurationClock(remainingSeconds);
+
+      if (remainingSeconds <= 300) {
+        widget.classList.add("timer-critical");
+        if (subEl) subEl.textContent = "Менше 5 хв!";
+      } else if (remainingSeconds <= 600) {
+        widget.classList.add("timer-warning");
+        if (subEl) subEl.textContent = "Залишилось до 10 хв";
+      } else {
+        if (subEl) subEl.textContent = "Залишилось часу";
+      }
+    }
+
+    function startQuizTimer(initialSeconds) {
+      stopQuizTimer();
+      if (!hasTimeLimitForCurrentTest()) {
+        remainingSeconds = null;
+        return;
+      }
+
+      remainingSeconds = Math.max(0, Math.floor(Number(initialSeconds ?? BASELINE_TIME_LIMIT_SECONDS)));
+      updateSideTimerDisplay();
+
+      if (remainingSeconds <= 0) {
+        finishQuiz(true);
+        return;
+      }
+
+      quizTimerInterval = setInterval(() => {
+        if (typeof remainingSeconds !== "number") return;
+        remainingSeconds = Math.max(0, remainingSeconds - 1);
+        updateSideTimerDisplay();
+
+        if (remainingSeconds > 0 && remainingSeconds % 15 === 0) {
+          saveQuizProgress();
+        }
+
+        if (remainingSeconds <= 0) {
+          stopQuizTimer();
+          finishQuiz(true);
+        }
+      }, 1000);
+    }
+
     function formatTestBadge(t) {
       return isBaselineZeroTest(t)
-        ? "0 тема • Апробаційний КРОК (вхідний рівень)"
+        ? "0 тема • Апробаційний КРОК (150 хв)"
         : `Тест №${t.test_number}`;
     }
 
     function formatTestOptionLabel(t) {
       return isBaselineZeroTest(t)
-        ? `0 тема (Апробаційний КРОК) — ${t.title}`
+        ? `0 тема (Апробаційний КРОК, 150 хв) — ${t.title}`
         : `№${t.test_number} — ${t.title}`;
     }
 
@@ -1063,6 +1238,9 @@ E: Центросома
       const ok = await verifyDeviceSession(currentUser?.email);
       if (!ok) return;
 
+      stopQuizTimer();
+      remainingSeconds = null;
+
       const targetIds = mode === "wrong" ? wrongQuestionIds : savedQuestionIds;
       const questions = await fetchQuestionsByIds(targetIds);
       if (!questions.length) {
@@ -1147,6 +1325,7 @@ E: Центросома
         score,
         answersMap,
         totalQuestions: currentQuestions.length,
+        remainingSeconds: hasTimeLimitForCurrentTest() && typeof remainingSeconds === "number" ? remainingSeconds : null,
         updatedAt: Date.now()
       };
       try {
@@ -1248,6 +1427,7 @@ E: Центросома
 
       if (data.session_token !== localToken) {
         isForcingLogout = true;
+        stopQuizTimer();
         if (sessionWatchInterval) {
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
@@ -1303,6 +1483,7 @@ E: Центросома
 
     function showRecoveryScreen() {
       isPasswordRecoveryMode = true;
+      stopQuizTimer();
       if (sessionWatchInterval) {
         clearInterval(sessionWatchInterval);
         sessionWatchInterval = null;
@@ -1430,6 +1611,7 @@ E: Центросома
 
       if (!user) {
         boundEmail = null;
+        stopQuizTimer();
         if (sessionWatchInterval) {
           clearInterval(sessionWatchInterval);
           sessionWatchInterval = null;
@@ -1532,6 +1714,7 @@ E: Центросома
       if (currentTest && quizMode === "normal" && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
+      stopQuizTimer();
       if (sessionWatchInterval) {
         clearInterval(sessionWatchInterval);
         sessionWatchInterval = null;
@@ -1600,8 +1783,12 @@ E: Центросома
         `;
       }
 
+      const savedTimeText = (isBaseline && saved && typeof saved.remainingSeconds === "number")
+        ? ` • Залишок: ${formatDurationClock(saved.remainingSeconds)}`
+        : "";
+
       const draftHtml = hasSaved
-        ? `<div class="muted" style="margin-top:6px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}</div>`
+        ? `<div class="muted" style="margin-top:6px;">Збережено відповідей: ${answeredCount} з ${saved.totalQuestions}${savedTimeText}</div>`
         : "";
 
       const btnLabel = hasSaved
@@ -1698,7 +1885,7 @@ E: Центросома
               <div>
                 <div class="test-num test-num-baseline">0 тема • Ще не створено</div>
                 <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Апробаційний КРОК (вхідний рівень знань)</div>
-                <div class="muted" style="margin-top: 4px;">Створіть 0-ту тему для вхідної діагностики знань студентів перед 40 темами.</div>
+                <div class="muted" style="margin-top: 4px;">Створіть 0-ту тему для вхідної діагностики (150 хв) перед основними 40 темами.</div>
               </div>
               <button class="btn btn-sm btn-success" onclick="ensureBaselineZeroTest()">Створити 0 тему</button>
             </div>
@@ -1725,6 +1912,9 @@ E: Центросома
       const ok = await verifyDeviceSession(currentUser?.email);
       if (!ok) return;
 
+      stopQuizTimer();
+      remainingSeconds = null;
+
       currentTest = allowedTests.find(t => String(t.id) === String(testId));
       if (!currentTest) return;
 
@@ -1745,6 +1935,9 @@ E: Центросома
       score = 0;
       answersMap = {};
 
+      const isBaseline = isBaselineZeroTest(currentTest);
+      let initialTimerSeconds = isBaseline ? BASELINE_TIME_LIMIT_SECONDS : null;
+
       const testKey = String(testId);
       const localSaved = loadLocalQuizProgress(testKey);
       const cloudSaved = await loadProgressFromCloud(testKey);
@@ -1754,9 +1947,12 @@ E: Центросома
       }
 
       const savedAnswersCount = saved && saved.answersMap ? Object.keys(saved.answersMap).length : 0;
-      if (saved && saved.totalQuestions === questions.length && savedAnswersCount > 0) {
+      const hasSavedTime = isBaseline && saved && typeof saved.remainingSeconds === "number" && saved.remainingSeconds < BASELINE_TIME_LIMIT_SECONDS;
+
+      if (saved && saved.totalQuestions === questions.length && (savedAnswersCount > 0 || hasSavedTime)) {
+        const timePart = hasSavedTime ? ` (залишок часу: ${formatDurationClock(saved.remainingSeconds)})` : "";
         const resume = confirm(
-          `У вас збережено прогрес у цьому тесті (відповідей: ${savedAnswersCount} з ${questions.length}). Продовжити з того місця?`
+          `У вас збережено прогрес у цьому тесті (відповідей: ${savedAnswersCount} з ${questions.length})${timePart}. Продовжити з того місця?`
         );
         if (resume) {
           answersMap = saved.answersMap || {};
@@ -1764,6 +1960,9 @@ E: Центросома
             ? saved.qIndex
             : 0;
           recalculateScoreFromAnswers();
+          if (isBaseline && typeof saved.remainingSeconds === "number") {
+            initialTimerSeconds = Math.max(0, Math.floor(saved.remainingSeconds));
+          }
         } else {
           clearQuizProgress(testKey);
         }
@@ -1774,6 +1973,7 @@ E: Центросома
       document.getElementById("summarySection").classList.add("hidden");
       document.getElementById("quizSection").classList.remove("hidden");
 
+      startQuizTimer(initialTimerSeconds);
       renderQuestion();
     }
 
@@ -1811,6 +2011,7 @@ E: Центросома
     function renderQuestion() {
       renderQuestionNav();
       updateBookmarkButtonState();
+      updateSideTimerDisplay();
 
       const q = currentQuestions[qIndex];
       const existingAnswer = answersMap[qIndex] || null;
@@ -1927,63 +2128,78 @@ E: Центросома
       }
     }
 
-    async function finishQuiz() {
-      const ok = await verifyDeviceSession(currentUser?.email);
-      if (!ok) return;
+    async function finishQuiz(timedOut = false) {
+      if (isAutoFinishingByTime) return;
+      isAutoFinishingByTime = true;
 
-      recalculateScoreFromAnswers();
-      const total = currentQuestions.length;
-      const pct = parseFloat(((score / total) * 100).toFixed(2));
+      try {
+        stopQuizTimer();
+        remainingSeconds = null;
 
-      if (quizMode === "normal") {
-        const cleanEmail = normEmail(currentUser.email);
-        const { data: prevRows } = await sb
-          .from("test_results")
-          .select("score, total_questions, percentage")
-          .eq("student_email", cleanEmail)
-          .eq("test_id", currentTest.id);
+        const ok = await verifyDeviceSession(currentUser?.email);
+        if (!ok) return;
 
-        const prevBestMap = buildBestResultsMap(prevRows);
-        const prevBest = prevBestMap[String(currentTest.id)] || null;
-        const isImproved = prevBest ? (pct > prevBest.percentage || (pct === prevBest.percentage && score > prevBest.score)) : true;
-
-        await sb.from("test_results").insert({
-          student_email: cleanEmail,
-          test_id: currentTest.id,
-          score,
-          total_questions: total,
-          percentage: pct
-        });
-
-        clearQuizProgress(String(currentTest.id));
-
-        const bestPct = prevBest ? Math.max(pct, prevBest.percentage) : pct;
-        const bestScore = prevBest ? (pct > prevBest.percentage ? score : (pct === prevBest.percentage ? Math.max(score, prevBest.score) : prevBest.score)) : score;
-
-        const recordNote = prevBest
-          ? (isImproved
-            ? `<div class="msg-status" style="margin-top:8px;">Новий найкращий результат: <strong>${bestPct}%</strong> (${bestScore}/${total})!</div>`
-            : `<div class="muted" style="margin-top:8px;">Ваш найкращий результат залишається: <strong>${bestPct}%</strong> (${bestScore}/${total}).</div>`)
+        recalculateScoreFromAnswers();
+        const total = currentQuestions.length;
+        const pct = parseFloat(((score / total) * 100).toFixed(2));
+        const timeoutNote = timedOut
+          ? `<div class="msg-status" style="margin-bottom:8px;">Час (150 хв) вичерпано — тест завершено автоматично.</div>`
           : "";
 
-        document.getElementById("summaryText").innerHTML =
-          `Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.${recordNote}`;
-      } else {
-        document.getElementById("summaryText").innerHTML =
-          `Тренування завершено: правильно <strong>${score}</strong> із <strong>${total}</strong> запитань (<strong>${pct}%</strong>). Залишилось помилкових: <strong>${wrongQuestionIds.length}</strong>.`;
+        if (quizMode === "normal") {
+          const cleanEmail = normEmail(currentUser.email);
+          const { data: prevRows } = await sb
+            .from("test_results")
+            .select("score, total_questions, percentage")
+            .eq("student_email", cleanEmail)
+            .eq("test_id", currentTest.id);
+
+          const prevBestMap = buildBestResultsMap(prevRows);
+          const prevBest = prevBestMap[String(currentTest.id)] || null;
+          const isImproved = prevBest ? (pct > prevBest.percentage || (pct === prevBest.percentage && score > prevBest.score)) : true;
+
+          await sb.from("test_results").insert({
+            student_email: cleanEmail,
+            test_id: currentTest.id,
+            score,
+            total_questions: total,
+            percentage: pct
+          });
+
+          clearQuizProgress(String(currentTest.id));
+
+          const bestPct = prevBest ? Math.max(pct, prevBest.percentage) : pct;
+          const bestScore = prevBest ? (pct > prevBest.percentage ? score : (pct === prevBest.percentage ? Math.max(score, prevBest.score) : prevBest.score)) : score;
+
+          const recordNote = prevBest
+            ? (isImproved
+              ? `<div class="msg-status" style="margin-top:8px;">Новий найкращий результат: <strong>${bestPct}%</strong> (${bestScore}/${total})!</div>`
+              : `<div class="muted" style="margin-top:8px;">Ваш найкращий результат залишається: <strong>${bestPct}%</strong> (${bestScore}/${total}).</div>`)
+            : "";
+
+          document.getElementById("summaryText").innerHTML =
+            `${timeoutNote}Ви набрали <strong>${score}</strong> із <strong>${total}</strong> балів (<strong>${pct}%</strong>). Результат збережено.${recordNote}`;
+        } else {
+          document.getElementById("summaryText").innerHTML =
+            `${timeoutNote}Тренування завершено: правильно <strong>${score}</strong> із <strong>${total}</strong> запитань (<strong>${pct}%</strong>). Залишилось помилкових: <strong>${wrongQuestionIds.length}</strong>.`;
+        }
+
+        currentTest = null;
+        quizMode = "normal";
+
+        document.getElementById("quizSection").classList.add("hidden");
+        document.getElementById("summarySection").classList.remove("hidden");
+      } finally {
+        isAutoFinishingByTime = false;
       }
-
-      currentTest = null;
-      quizMode = "normal";
-
-      document.getElementById("quizSection").classList.add("hidden");
-      document.getElementById("summarySection").classList.remove("hidden");
     }
 
     async function exitQuiz() {
       if (currentTest && quizMode === "normal" && Object.keys(answersMap).length > 0) {
         saveQuizProgress();
       }
+      stopQuizTimer();
+      remainingSeconds = null;
       currentTest = null;
       quizMode = "normal";
       document.getElementById("quizSection").classList.add("hidden");
@@ -2052,7 +2268,7 @@ E: Центросома
         .insert({
           test_number: 0,
           title: "Апробаційний КРОК (вхідний рівень знань)",
-          description: "Вхідна діагностика рівня знань перед основними 40 темами",
+          description: "Вхідна діагностика (150 хв) перед основними 40 темами",
           is_active: true
         })
         .select()
