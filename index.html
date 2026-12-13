@@ -579,19 +579,19 @@
       <div id="tabAddTest">
         <div class="row-2">
           <div>
-            <label for="newTestNumber">Номер уроку / теми (0 — вихідний рівень, 1–40 — основні теми)</label>
+            <label for="newTestNumber">Номер уроку / теми (0 — Апробаційний КРОК, 1–40 — основні теми)</label>
             <input id="newTestNumber" type="number" min="0" placeholder="0 або 1" />
           </div>
           <div>
             <label for="newTestTitle">Назва тесту</label>
-            <input id="newTestTitle" type="text" placeholder="Наприклад: Вихідний рівень знань" />
+            <input id="newTestTitle" type="text" placeholder="Наприклад: Апробаційний КРОК (вхідний рівень знань)" />
           </div>
         </div>
         <label for="newTestDesc">Короткий опис (необов'язково)</label>
         <input id="newTestDesc" type="text" placeholder="Тема, блок або примітка" />
         <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
           <button class="btn btn-success" onclick="createTest()">Створити тест у базі</button>
-          <button type="button" class="btn btn-secondary" onclick="ensureBaselineZeroTest()">Швидко створити Тему 0 (Вихідний рівень знань)</button>
+          <button type="button" class="btn btn-secondary" onclick="ensureBaselineZeroTest()">Швидко створити 0 тему (Апробаційний КРОК)</button>
         </div>
 
         <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
@@ -685,8 +685,8 @@ E: Центросома
 
       <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
 
-      <div class="card-title">Вихідний рівень знань (0 тема)</div>
-      <p class="muted">Вхідна діагностика перед основними 40 темами курсу.</p>
+      <div class="card-title">Апробаційний КРОК (0 тема — вхідний рівень знань)</div>
+      <p class="muted">Вхідний зріз рівня знань перед основними 40 темами курсу.</p>
       <div id="baselineTestGrid" class="tests-grid"></div>
 
       <hr style="border: 0; border-top: 1px solid var(--border); margin: 22px 0;" />
@@ -773,12 +773,14 @@ E: Центросома
     }
 
     function formatTestBadge(t) {
-      return isBaselineZeroTest(t) ? "0 тема • Вихідний рівень знань" : `Тест №${t.test_number}`;
+      return isBaselineZeroTest(t)
+        ? "0 тема • Апробаційний КРОК (вхідний рівень)"
+        : `Тест №${t.test_number}`;
     }
 
     function formatTestOptionLabel(t) {
       return isBaselineZeroTest(t)
-        ? `0 тема — ${t.title}`
+        ? `0 тема (Апробаційний КРОК) — ${t.title}`
         : `№${t.test_number} — ${t.title}`;
     }
 
@@ -1695,14 +1697,14 @@ E: Центросома
             <div class="test-item test-item-baseline">
               <div>
                 <div class="test-num test-num-baseline">0 тема • Ще не створено</div>
-                <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Вихідний рівень знань</div>
-                <div class="muted" style="margin-top: 4px;">Створіть 0-ту тему, щоб студенти могли пройти вхідну діагностику.</div>
+                <div style="font-weight: 700; font-size: 16px; margin-top: 4px;">Апробаційний КРОК (вхідний рівень знань)</div>
+                <div class="muted" style="margin-top: 4px;">Створіть 0-ту тему для вхідної діагностики знань студентів перед 40 темами.</div>
               </div>
               <button class="btn btn-sm btn-success" onclick="ensureBaselineZeroTest()">Створити 0 тему</button>
             </div>
           `;
         } else {
-          baselineGrid.innerHTML = `<p class="muted">0-ту тему «Вихідний рівень знань» ще не відкрито або не створено.</p>`;
+          baselineGrid.innerHTML = `<p class="muted">Апробаційний КРОК (0 тема) ще не відкрито або не створено.</p>`;
         }
       }
 
@@ -1960,7 +1962,7 @@ E: Центросома
 
         const recordNote = prevBest
           ? (isImproved
-            ? `<div class="msg-status" style="margin-top:8px;">Новий найкращий результат для цієї теми: <strong>${bestPct}%</strong> (${bestScore}/${total})!</div>`
+            ? `<div class="msg-status" style="margin-top:8px;">Новий найкращий результат: <strong>${bestPct}%</strong> (${bestScore}/${total})!</div>`
             : `<div class="muted" style="margin-top:8px;">Ваш найкращий результат залишається: <strong>${bestPct}%</strong> (${bestScore}/${total}).</div>`)
           : "";
 
@@ -2049,8 +2051,8 @@ E: Центросома
         .from("tests")
         .insert({
           test_number: 0,
-          title: "Вихідний рівень знань",
-          description: "Вхідна діагностика перед основними 40 темами",
+          title: "Апробаційний КРОК (вхідний рівень знань)",
+          description: "Вхідна діагностика рівня знань перед основними 40 темами",
           is_active: true
         })
         .select()
@@ -2062,7 +2064,7 @@ E: Центросома
         return;
       }
 
-      if (status) status.textContent = "Створено 0-ту тему «Вихідний рівень знань».";
+      if (status) status.textContent = "Створено 0-ту тему «Апробаційний КРОК (вхідний рівень знань)».";
       await loadTestsAndAccess(normEmail(currentUser.email));
       if (data?.id) {
         const targetSelect = document.getElementById("targetTestSelect");
