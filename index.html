@@ -580,11 +580,51 @@
       border-bottom: 1px solid var(--border);
       padding: 10px 8px;
       text-align: left;
+      vertical-align: middle;
     }
 
     th {
       color: var(--text-muted);
       font-weight: 600;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 12px;
+    }
+
+    .status-pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .status-active {
+      background: var(--success-bg);
+      color: var(--q-correct-text);
+      border: 1px solid var(--success);
+    }
+
+    .status-disabled {
+      background: var(--danger-bg);
+      color: var(--q-wrong-text);
+      border: 1px solid var(--danger);
+    }
+
+    .action-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .access-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-top: 16px;
     }
   </style>
 </head>
@@ -720,10 +760,40 @@ E: Центросома
             <select id="accessTestSelect"></select>
           </div>
         </div>
-        <div style="margin-top: 12px;">
-          <button class="btn btn-success" onclick="grantStudentAccess()">Надати доступ</button>
+        <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
+          <button class="btn btn-success" onclick="grantStudentAccess()">Надати / оновити доступ</button>
+          <button class="btn btn-secondary" type="button" onclick="loadAccessList()">Оновити список</button>
         </div>
         <div id="accessStatus" class="msg-status"></div>
+
+        <div class="access-box">
+          <div class="card-title" style="font-size: 16px;">Масове відкриття теми для нових або наявних учасників</div>
+          <p class="muted" style="margin-top: 4px;">
+            Вставте пошти через кому або з нового рядка. Існуючі результати та прогрес пройдених тестів не змінюються.
+          </p>
+          <label for="bulkAccessEmails">Список пошт учасників</label>
+          <textarea id="bulkAccessEmails" style="min-height: 90px;" placeholder="student1@gmail.com&#10;student2@gmail.com"></textarea>
+          <div style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap;">
+            <button class="btn btn-sm btn-success" type="button" onclick="bulkGrantAccess(true)">Відкрити обраний обсяг</button>
+            <button class="btn btn-sm btn-danger" type="button" onclick="bulkGrantAccess(false)">Закрити обраний обсяг (зберегти прогрес)</button>
+          </div>
+        </div>
+
+        <div class="row-2" style="margin-top: 16px;">
+          <div>
+            <label for="accessFilterEmail">Пошук за поштою</label>
+            <input id="accessFilterEmail" type="text" placeholder="Введіть частину пошти..." oninput="renderAccessTable()" />
+          </div>
+          <div>
+            <label for="accessFilterStatus">Фільтр за статусом</label>
+            <select id="accessFilterStatus" onchange="renderAccessTable()">
+              <option value="all">Усі статуси</option>
+              <option value="active">Лише активні</option>
+              <option value="disabled">Лише закриті</option>
+            </select>
+          </div>
+        </div>
+
         <div id="accessListContainer"></div>
       </div>
 
@@ -828,7 +898,7 @@ E: Центросома
     const USER_COLLECTIONS_PREFIX = "krok_user_collections_";
     const COLLECTIONS_META_TEST_ID = "user_collections";
     const THEME_STORAGE_KEY = "krok_theme_mode";
-    const BASELINE_TIME_LIMIT_SECONDS = 150 * 60; // 150 хвилин виключно для 0 теми
+    const BASELINE_TIME_LIMIT_SECONDS = 150 * 60;
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: {
@@ -844,7 +914,7 @@ E: Центросома
     let allTests = [];
     let allowedTests = [];
     let currentTest = null;
-    let quizMode = "normal"; // "normal" | "saved" | "wrong"
+    let quizMode = "normal";
     let currentQuestions = [];
     let qIndex = 0;
     let score = 0;
@@ -859,6 +929,7 @@ E: Центросома
     let remainingSeconds = null;
     let quizTimerInterval = null;
     let isAutoFinishingByTime = false;
+    let accessRecordsCache = [];
 
     function isBaselineZeroTest(t) {
       return Number(t?.test_number) === 0;
@@ -2582,6 +2653,38 @@ E: Центросома
       await loadTestQuestionsBulkForManage();
     }
 
+    function findMatchingAccessRecord(email, testId) {
+      const cleanEmail = normEmail(email);
+      const targetTestId = testId ? String(testId) : null;
+      return accessRecordsCache.find(r =>
+        normEmail(r.email) === cleanEmail &&
+        ((r.test_id ? String(r.test_id) : null) === targetTestId)
+      ) || null;
+    }
+
+    async function upsertStudentAccessRecord(email, testId, canAccess = true) {
+      const cleanEmail = normEmail(email);
+      const normalizedTestId = testId || null;
+      const existing = findMatchingAccessRecord(cleanEmail, normalizedTestId);
+
+      if (existing) {
+        const { error } = await sb
+          .from("student_access")
+          .update({ can_access: Boolean(canAccess) })
+          .eq("id", existing.id);
+        return { error, mode: "updated" };
+      }
+
+      const { error } = await sb
+        .from("student_access")
+        .insert({
+          email: cleanEmail,
+          test_id: normalizedTestId,
+          can_access: Boolean(canAccess)
+        });
+      return { error, mode: "inserted" };
+    }
+
     async function grantStudentAccess() {
       const email = normEmail(document.getElementById("accessEmail").value);
       const testId = document.getElementById("accessTestSelect").value || null;
@@ -2592,19 +2695,52 @@ E: Центросома
         return;
       }
 
-      const { error } = await sb.from("student_access").insert({
-        email,
-        test_id: testId,
-        can_access: true
-      });
-
+      const { error, mode } = await upsertStudentAccessRecord(email, testId, true);
       if (error) {
-        status.textContent = "Помилка видачі доступу: " + error.message;
+        status.textContent = "Помилка збереження доступу: " + error.message;
         return;
       }
 
-      status.textContent = `Доступ надано для ${email}.`;
+      status.textContent = mode === "updated"
+        ? `Доступ оновлено та відкрито для ${email} (прогрес збережено).`
+        : `Доступ надано для ${email}.`;
       document.getElementById("accessEmail").value = "";
+      await loadAccessList();
+    }
+
+    async function bulkGrantAccess(canAccess) {
+      const raw = document.getElementById("bulkAccessEmails").value || "";
+      const testId = document.getElementById("accessTestSelect").value || null;
+      const status = document.getElementById("accessStatus");
+
+      const emails = [...new Set(
+        raw
+          .split(/[\s,;]+/)
+          .map(normEmail)
+          .filter(e => e.includes("@"))
+      )];
+
+      if (!emails.length) {
+        status.textContent = "Вкажіть хоча б одну коректну пошту для масової дії.";
+        return;
+      }
+
+      let okCount = 0;
+      let errMsg = "";
+      for (const email of emails) {
+        const { error } = await upsertStudentAccessRecord(email, testId, canAccess);
+        if (error) {
+          errMsg = error.message;
+        } else {
+          okCount += 1;
+        }
+      }
+
+      const actionWord = canAccess ? "відкрито" : "закрито";
+      status.textContent = errMsg
+        ? `Оброблено ${okCount} з ${emails.length}. Остання помилка: ${errMsg}`
+        : `Доступ ${actionWord} для ${okCount} учасників (прогрес пройдених тестів збережено).`;
+
       await loadAccessList();
     }
 
@@ -2620,30 +2756,118 @@ E: Центросома
         return;
       }
 
-      if (!data || !data.length) {
-        container.innerHTML = `<p class="muted" style="margin-top:12px;">Список доступів порожній.</p>`;
+      accessRecordsCache = data || [];
+      renderAccessTable();
+    }
+
+    function renderAccessTable() {
+      const container = document.getElementById("accessListContainer");
+      if (!container) return;
+
+      const filterEmail = normEmail(document.getElementById("accessFilterEmail")?.value || "");
+      const filterStatus = document.getElementById("accessFilterStatus")?.value || "all";
+
+      const filtered = accessRecordsCache.filter(r => {
+        const matchesEmail = !filterEmail || normEmail(r.email).includes(filterEmail);
+        const matchesStatus =
+          filterStatus === "all" ||
+          (filterStatus === "active" && Boolean(r.can_access)) ||
+          (filterStatus === "disabled" && !Boolean(r.can_access));
+        return matchesEmail && matchesStatus;
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `<p class="muted" style="margin-top:12px;">Записів за обраним фільтром немає.</p>`;
         return;
       }
 
-      const testMap = Object.fromEntries(allTests.map(t => [t.id, formatTestOptionLabel(t)]));
-      const rowsHtml = data.map(r => `
-        <tr>
-          <td>${escapeHtml(r.email)}</td>
-          <td>${r.test_id ? escapeHtml(testMap[r.test_id] || r.test_id) : "УСІ тести"}</td>
-          <td>${r.can_access ? "Активний" : "Вимкнено"}</td>
-          <td><button class="btn btn-sm btn-secondary" onclick="deleteAccess('${r.id}')">Видалити</button></td>
-        </tr>
-      `).join("");
+      const testOptions = `<option value="">УСІ тести</option>` + allTests.map(t =>
+        `<option value="${t.id}">${escapeHtml(formatTestOptionLabel(t))}</option>`
+      ).join("");
+
+      const rowsHtml = filtered.map(r => {
+        const isActive = Boolean(r.can_access);
+        const currentTestId = r.test_id ? String(r.test_id) : "";
+        const selectHtml = `
+          <select style="min-width: 190px; padding: 6px 10px; font-size: 13px;" onchange="updateAccessScope('${r.id}', this.value)">
+            ${testOptions.replace(`value="${currentTestId}"`, `value="${currentTestId}" selected`)}
+          </select>
+        `;
+        const statusBadge = isActive
+          ? `<span class="status-pill status-active">Активний</span>`
+          : `<span class="status-pill status-disabled">Закритий</span>`;
+        const toggleBtn = isActive
+          ? `<button class="btn btn-sm btn-danger" onclick="updateAccessStatus('${r.id}', false)">Закрити</button>`
+          : `<button class="btn btn-sm btn-success" onclick="updateAccessStatus('${r.id}', true)">Відкрити</button>`;
+
+        return `
+          <tr>
+            <td>${escapeHtml(r.email)}</td>
+            <td>${selectHtml}</td>
+            <td>${statusBadge}</td>
+            <td>
+              <div class="action-row">
+                ${toggleBtn}
+                <button class="btn btn-sm btn-secondary" onclick="deleteAccess('${r.id}')">Видалити</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
 
       container.innerHTML = `
-        <table>
-          <thead><tr><th>Пошта</th><th>Обсяг</th><th>Статус</th><th>Дія</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Пошта</th>
+                <th>Обсяг доступу</th>
+                <th>Статус</th>
+                <th>Дії</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
       `;
     }
 
+    async function updateAccessScope(id, newTestId) {
+      const status = document.getElementById("accessStatus");
+      const { error } = await sb
+        .from("student_access")
+        .update({ test_id: newTestId || null })
+        .eq("id", id);
+
+      if (error) {
+        status.textContent = "Помилка зміни теми доступу: " + error.message;
+        return;
+      }
+      status.textContent = "Обсяг доступу оновлено (результати та прогрес збережено).";
+      await loadAccessList();
+    }
+
+    async function updateAccessStatus(id, canAccess) {
+      const status = document.getElementById("accessStatus");
+      const { error } = await sb
+        .from("student_access")
+        .update({ can_access: Boolean(canAccess) })
+        .eq("id", id);
+
+      if (error) {
+        status.textContent = "Помилка зміни статусу доступу: " + error.message;
+        return;
+      }
+      status.textContent = canAccess
+        ? "Доступ відкрито (попередній прогрес збережено)."
+        : "Доступ закрито (попередній прогрес збережено).";
+      await loadAccessList();
+    }
+
     async function deleteAccess(id) {
+      if (!confirm("Видалити запис доступу? Результати пройдених тестів у базі залишаться.")) {
+        return;
+      }
       await sb.from("student_access").delete().eq("id", id);
       await loadAccessList();
     }
@@ -2678,10 +2902,12 @@ E: Центросома
       `).join("");
 
       container.innerHTML = `
-        <table>
-          <thead><tr><th>Учень</th><th>Тест</th><th>Бали</th><th>Відсоток</th><th>Дата</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Учень</th><th>Тест</th><th>Бали</th><th>Відсоток</th><th>Дата</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
       `;
     }
 
